@@ -11,10 +11,10 @@ test package:
   cargo nextest run --package {{package}} --lib
 
 run args filter="trace":
-  with-env { RUST_LOG: "wollok={{filter}}" } { cargo run -- {{args}} }
+  with-env { RUST_LOG: "wollok={{filter}}" } { cargo pretty run -- {{args}} }
 
 run-release args filter="info":
-  with-env { RUST_LOG: "wollok={{filter}}" } { cargo run --release  -- {{args}} }
+  with-env { RUST_LOG: "wollok={{filter}}" } { cargo pretty run --release  -- {{args}} }
 
 # requires `cargo install cargo-llvm-cov` once
 coverage:
