@@ -68,8 +68,8 @@ pub enum Instr {
     class: ClassId,
     arg_count: u8,
   },
-  NewArray(u32),
-  NewSet(u32),
+  NewArray(ClassId, u32),
+  NewSet(ClassId, u32),
   NewClosure(ClosureIdx),
 
   PushTryHandler(InstrIdx),

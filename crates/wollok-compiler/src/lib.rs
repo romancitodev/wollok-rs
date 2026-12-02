@@ -93,6 +93,33 @@ impl<'a> ClassLike<'a> {
   }
 }
 
+fn collect_classes_into(
+  items: &[ClassLike],
+  offset: usize,
+  classes: &mut HashMap<String, ClassInfo>,
+  vm: &mut Vm,
+) -> Result<HashMap<String, GlobalIdx>, CompileError> {
+  let mut globals = HashMap::new();
+  for (i, item) in items.iter().enumerate() {
+    let name = item.name();
+    if classes.contains_key(name) {
+      return Err(CompileError::DuplicateClass(name.to_string()));
+    }
+    let fields = item.body().iter().filter_map(|_| None).collect();
+    classes.insert(
+      name.to_owned(),
+      ClassInfo {
+        id: ClassId(u32::try_from(i + offset).unwrap()),
+        fields,
+      },
+    );
+    if item.is_object() {
+      globals.insert(name.to_owned(), vm.reserve_global());
+    }
+  }
+  Ok(globals)
+}
+
 /// Compiles a parsed `Scope` into a runnable `Program`. Reserves inline
 /// cache slots and global slots on `vm` for every send/singleton `object`
 /// compiled, so `vm` must be the same `Vm` the resulting program later
@@ -121,8 +148,23 @@ pub fn compile(scope: &Scope, vm: &mut Vm) -> Result<Compiled, CompileError> {
     })
     .collect();
 
-  let (classes, globals) = collect_classes(&class_like_items, vm)?;
+  // let (classes, globals) = collect_classes(&class_like_items, vm)?;
   let mut program = Program::default();
+  let mut classes = HashMap::new();
+
+  for &name in &vm.builtin_classes {
+    let id = program.classes.define(name, 0, None, HashMap::new());
+    classes.insert(
+      name.to_owned(),
+      ClassInfo {
+        id,
+        fields: Vec::new(),
+      },
+    );
+  }
+
+  let offset = classes.len();
+  let globals = collect_classes_into(&class_like_items, offset, &mut classes, vm)?;
 
   for item in &class_like_items {
     let info = &classes[item.name()];
@@ -504,8 +546,20 @@ impl MethodCompiler<'_> {
           "super (no SendSuper yet)".to_string(),
         ));
       }
+      Expr::Array(arr) => self.compile_array(&arr.elements)?,
       other => return Err(CompileError::Unsupported(format!("expression: {other:?}"))),
     }
+    Ok(())
+  }
+
+  fn compile_array(&mut self, arr: &[Expr]) -> Result<(), CompileError> {
+    let class = self.classes.get("Array").expect("Array class not found").id;
+    for el in arr {
+      self.compile_expr(el)?;
+    }
+    let count = u32::try_from(arr.len())
+      .map_err(|_| CompileError::Unsupported("more than u32::MAX array elements".into()))?;
+    self.emit(Instr::NewArray(class, count));
     Ok(())
   }
 

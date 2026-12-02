@@ -21,6 +21,8 @@ pub struct Vm {
   /// Wollok source for builtin singletons (`console`, ...), compiled
   /// alongside the user's own source. See `wollok-std`'s `console` module.
   pub builtin_sources: Vec<&'static str>,
+  /// Wollok builtin classes (extends better behaviour than [`builtin_sources`])
+  pub builtin_classes: Vec<&'static str>,
 }
 
 impl Vm {
@@ -169,6 +171,15 @@ impl Vm {
           if let Some(ctor) = program.classes.ctor(*class) {
             self.run_method(program, ctor, Value::from(obj), vec![]);
           }
+          frame.push(Value::from(obj));
+        }
+
+        Instr::NewArray(class, size) => {
+          let mut elements = vec![Value::Null; *size as usize];
+          for slot in elements.iter_mut().rev() {
+            *slot = frame.pop();
+          }
+          let obj = self.heap.alloc(*class, elements);
           frame.push(Value::from(obj));
         }
 

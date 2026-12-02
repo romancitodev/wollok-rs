@@ -33,6 +33,15 @@ impl Heap {
     Self::default()
   }
 
+  pub fn push_field(&mut self, obj: ObjRef, value: Value) {
+    self.write_barrier(obj, value);
+    self.objects[obj.0 as usize].fields.push(value);
+  }
+
+  pub fn fields(&self, obj: ObjRef) -> &[Value] {
+    &self.objects[obj.0 as usize].fields
+  }
+
   /// # Panics
   /// Panics if the heap ever grows past `u32::MAX` live objects.
   pub fn alloc(&mut self, class: ClassId, fields: Vec<Value>) -> ObjRef {

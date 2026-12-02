@@ -2,6 +2,7 @@
 //! mechanism, the implementations live here, one module per primitive.
 //! Call [`install`] once right after building a fresh `Vm`.
 
+pub mod arrays;
 pub mod booleans;
 pub mod console;
 pub mod numbers;
@@ -18,5 +19,6 @@ pub fn install(vm: &mut Vm) {
   booleans::install(&mut vm.natives);
   strings::install(&mut vm.natives);
   objects::install(&mut vm.natives);
+  arrays::install(vm);
   console::install(vm);
 }
