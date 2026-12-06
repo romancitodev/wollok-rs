@@ -6,3 +6,7 @@ edition = "2024"
 [dependencies]
 wollok-vm.path = "../wollok-vm"
 hashbrown.workspace = true
+
+[dev-dependencies]
+wollok-ast.path = "../wollok-ast"
+wollok-lexer.path = "../wollok-lexer"
