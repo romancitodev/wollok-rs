@@ -14,3 +14,16 @@ fn lexical_error_exits_with_failure() {
 
   assert_matches!(status.code(), Some(1));
 }
+
+#[test]
+fn lexical_error_part_two() {
+  let file = concat!(env!("CARGO_TARGET_TMPDIR"), "/nope.wlk");
+  fs::write(file, "nope").unwrap(); // never fails.
+
+  let status = Command::new(env!("CARGO_BIN_EXE_wollok_rs"))
+    .arg(file)
+    .status()
+    .unwrap();
+
+  assert_matches!(status.code(), Some(1));
+}

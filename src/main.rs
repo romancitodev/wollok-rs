@@ -32,10 +32,10 @@ fn main() -> io::Result<ExitCode> {
   let [_, ref file] = args()[..] else {
     return Err(Error::new(io::ErrorKind::InvalidInput, "File input needed"));
   };
-  let path = read_to_string(file)?;
+  let source = read_to_string(file)?;
 
-  let tokens = TokenStream::new(&path);
-  let scope = match Scope::from_tokens(&path, tokens) {
+  let tokens = TokenStream::new(&source);
+  let scope = match Scope::from_tokens(&source, tokens) {
     Ok(scope) => scope,
     Err(err) => {
       eprintln!("{err}");
@@ -55,7 +55,10 @@ fn main() -> io::Result<ExitCode> {
         None => println!("=> {result:?}"),
       }
     }
-    Err(err) => eprintln!("compile error: {err}"),
+    Err(err) => {
+      eprintln!("{err}");
+      return Ok(ExitCode::FAILURE);
+    }
   }
 
   Ok(ExitCode::SUCCESS)
