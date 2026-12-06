@@ -1,4 +1,4 @@
-//! `console`, a builtin singleton compiled from real Wollok source (`SRC`),
+//! `console`, a builtin singleton declared in `core.wlk`,
 //! with `println` as a native method resolved by class name (no `ClassId`
 //! juggling, see `wollok_vm::native`).
 
@@ -6,10 +6,7 @@ use wollok_vm::program::Program;
 use wollok_vm::value::Value;
 use wollok_vm::vm::Vm;
 
-pub const SRC: &str = "object console {\n  native method println(obj)\n}\n";
-
 pub fn install(vm: &mut Vm) {
-  vm.builtin_sources.push(SRC);
   vm.natives
     .register_variadic_for_class("console", "println", println);
 }

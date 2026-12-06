@@ -93,8 +93,7 @@ impl<'a> ClassLike<'a> {
   }
 }
 
-/// First pass: assigns every class/object a `ClassId` (starting at
-/// `offset`, after the builtin classes, and matching the order
+/// First pass: assigns every class/object a `ClassId` (matching the order
 /// `Program::classes.define` will later be called in — see the
 /// `debug_assert_eq!` in [`compile`]), records its field names in declaration
 /// order, and reserves a global slot for every singleton `object` — all
@@ -102,7 +101,6 @@ impl<'a> ClassLike<'a> {
 /// classes/objects declared later in the file.
 fn collect_classes_into(
   items: &[ClassLike],
-  offset: usize,
   classes: &mut HashMap<String, ClassInfo>,
   vm: &mut Vm,
 ) -> Result<HashMap<String, GlobalIdx>, CompileError> {
@@ -126,7 +124,7 @@ fn collect_classes_into(
     classes.insert(
       name.to_owned(),
       ClassInfo {
-        id: ClassId(u32::try_from(i + offset).unwrap()),
+        id: ClassId(u32::try_from(i).unwrap()),
         fields,
       },
     );
@@ -168,19 +166,7 @@ pub fn compile(scope: &Scope, vm: &mut Vm) -> Result<Compiled, CompileError> {
   let mut program = Program::default();
   let mut classes = HashMap::new();
 
-  for &name in &vm.builtin_classes {
-    let id = program.classes.define(name, 0, None, HashMap::new());
-    classes.insert(
-      name.to_owned(),
-      ClassInfo {
-        id,
-        fields: Vec::new(),
-      },
-    );
-  }
-
-  let offset = classes.len();
-  let globals = collect_classes_into(&class_like_items, offset, &mut classes, vm)?;
+  let globals = collect_classes_into(&class_like_items, &mut classes, vm)?;
 
   for item in &class_like_items {
     let info = &classes[item.name()];

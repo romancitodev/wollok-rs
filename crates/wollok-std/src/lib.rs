@@ -12,9 +12,12 @@ pub mod strings;
 pub mod testing;
 mod util;
 
+pub const CORE: &str = include_str!("./core.wlk");
+
 use wollok_vm::vm::Vm;
 
 pub fn install(vm: &mut Vm) {
+  vm.builtin_sources.push(CORE);
   numbers::install(&mut vm.natives);
   booleans::install(&mut vm.natives);
   strings::install(&mut vm.natives);

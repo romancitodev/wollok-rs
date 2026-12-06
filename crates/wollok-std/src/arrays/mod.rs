@@ -1,8 +1,6 @@
 use wollok_vm::{program::Program, value::Value, vm::Vm};
 
 pub fn install(vm: &mut Vm) {
-  vm.builtin_classes.push("Array");
-  vm.builtin_classes.push("Set");
   vm.natives.register_for_class("Array", "add", 1, add);
   vm.natives
     .register_for_class("Array", "toString", 0, to_string);
@@ -12,7 +10,7 @@ pub fn install(vm: &mut Vm) {
 
 fn add(vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
   let obj = this.as_object().expect("Array receiver");
-  vm.heap.push_field(obj, args[0]); // método nuevo en Heap, ver abajo
+  vm.heap.push_field(obj, args[0]);
   Value::Null
 }
 

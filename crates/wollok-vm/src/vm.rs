@@ -19,10 +19,8 @@ pub struct Vm {
   /// `Vm::new()`.
   pub natives: native::NativeTable,
   /// Wollok source for builtin singletons (`console`, ...), compiled
-  /// alongside the user's own source. See `wollok-std`'s `console` module.
+  /// alongside the user's own source. See `wollok-std`'s `core.wlk`.
   pub builtin_sources: Vec<&'static str>,
-  /// Wollok builtin classes (extends better behaviour than [`builtin_sources`])
-  pub builtin_classes: Vec<&'static str>,
 }
 
 impl Vm {
