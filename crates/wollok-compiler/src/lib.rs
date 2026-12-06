@@ -105,7 +105,17 @@ fn collect_classes_into(
     if classes.contains_key(name) {
       return Err(CompileError::DuplicateClass(name.to_string()));
     }
-    let fields = item.body().iter().filter_map(|_| None).collect();
+    // Only taking the fields, not the methods.
+    let fields = item
+      .body()
+      .iter()
+      .filter_map(|i| match i {
+        Item::Const(c) => Some(c.name.clone()),
+        Item::Let(l) => Some(l.name.clone()),
+        Item::Property(p) => Some(p.name.clone()),
+        _ => None,
+      })
+      .collect();
     classes.insert(
       name.to_owned(),
       ClassInfo {
