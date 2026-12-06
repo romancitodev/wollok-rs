@@ -1,6 +1,6 @@
 #[must_use]
 fn parse(input: &'_ str) -> Scope {
-  Scope::from_tokens(input, TokenStream::new(input))
+  Scope::from_tokens(input, TokenStream::new(input)).expect("lex")
 }
 
 use wollok_lexer::lexer::TokenStream;

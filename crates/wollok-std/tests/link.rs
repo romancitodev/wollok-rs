@@ -10,9 +10,8 @@ fn every_native_in_core_is_registered() {
   let mut vm = Vm::new();
   wollok_std::install(&mut vm);
   let src = wollok_std::CORE;
-  let scope = Scope::from_tokens(src, TokenStream::new(src));
+  let scope = Scope::from_tokens(src, TokenStream::new(src)).expect("lex");
 
-  let mut checked = 0;
   let mut missing = Vec::new();
   for stmt in scope.iter() {
     let (class, body) = match stmt {
@@ -41,13 +40,10 @@ fn every_native_in_core_is_registered() {
         Some(kind) => vm.natives.lookup(kind, name, arity),
         None => vm.natives.lookup_class(class, name, arity),
       };
-      checked += 1;
       if found.is_none() {
         missing.push(format!("{class}.{name}/{arity}"));
       }
     }
   }
-  // Un error léxico hoy produce un scope vacío (D2): sin esto el test pasaría.
-  assert!(checked > 0, "core.wlk no declaró ningún nativo");
   assert!(missing.is_empty(), "sin implementación: {missing:?}");
 }

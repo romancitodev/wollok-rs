@@ -1,4 +1,5 @@
 use wollok_lexer::{
+  error::LexerErr,
   lexer::TokenStream,
   macros::T,
   token::{Span, SpannedToken, Token},
@@ -23,14 +24,13 @@ pub struct PeekedToken<'a, 's> {
 }
 
 impl<'i> Ast<'i> {
-  #[must_use]
-  pub fn new(base: &'i str, tokens: TokenStream<'i>) -> Self {
-    Ast {
+  pub fn new(base: &'i str, tokens: TokenStream<'i>) -> Result<Self, LexerErr<'i>> {
+    Ok(Ast {
       base,
       last_offset: 0,
-      tokens: tokens.collect_all().unwrap_or_else(|_| Vec::new()),
+      tokens: tokens.collect_all()?,
       pos: 0,
-    }
+    })
   }
 
   /// Check if next token matches without consuming it

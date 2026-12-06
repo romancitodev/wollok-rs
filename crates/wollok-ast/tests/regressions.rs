@@ -6,7 +6,7 @@ use wollok_ast::ast::Scope;
 use wollok_lexer::lexer::TokenStream;
 
 fn parse(input: &str) -> Scope {
-  Scope::from_tokens(input, TokenStream::new(input))
+  Scope::from_tokens(input, TokenStream::new(input)).expect("lex")
 }
 
 #[test]

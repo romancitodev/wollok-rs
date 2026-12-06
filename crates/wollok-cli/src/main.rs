@@ -1,4 +1,4 @@
-use std::fs;
+use std::{fs, process::ExitCode};
 use tracing::{debug, info};
 use tracing_subscriber::EnvFilter;
 
@@ -13,7 +13,7 @@ fn init_tracing() {
     .init();
 }
 
-fn main() {
+fn main() -> ExitCode {
   init_tracing();
 
   info!("Wollok CLI starting up");
@@ -23,17 +23,13 @@ fn main() {
   if let Ok(content) = fs::read_to_string("../example.wlk") {
     info!("Processing test file");
 
-    // Crear TokenStream y recolectar tokens
     let token_stream = wollok_lexer::lexer::TokenStream::new(&content);
-    if token_stream.collect_all().is_ok() {
-      info!("Lexing completed successfully");
-
-      // Intentar parsear AST
-      let token_stream = wollok_lexer::lexer::TokenStream::new(&content);
-      let _ = wollok_ast::ast::Scope::from_tokens("example.wlk", token_stream);
-      info!("AST parsing completed");
-    } else {
-      info!("Lexing failed");
+    match wollok_ast::ast::Scope::from_tokens("example.wlk", token_stream) {
+      Ok(_) => info!("AST parsing completed"),
+      Err(err) => {
+        eprintln!("{err}");
+        return ExitCode::FAILURE;
+      }
     }
   } else {
     info!("No test file found, running basic example");
@@ -42,4 +38,5 @@ fn main() {
   println!("Hello, world!");
 
   info!("Wollok CLI shutting down");
+  ExitCode::SUCCESS
 }

@@ -2,6 +2,7 @@ use std::{
   env,
   fs::read_to_string,
   io::{self, Error},
+  process::ExitCode,
 };
 
 use tracing::debug;
@@ -26,7 +27,7 @@ fn args() -> Vec<String> {
   env::args().collect()
 }
 
-fn main() -> io::Result<()> {
+fn main() -> io::Result<ExitCode> {
   init_tracing();
   let [_, ref file] = args()[..] else {
     return Err(Error::new(io::ErrorKind::InvalidInput, "File input needed"));
@@ -34,7 +35,13 @@ fn main() -> io::Result<()> {
   let path = read_to_string(file)?;
 
   let tokens = TokenStream::new(&path);
-  let scope = Scope::from_tokens(&path, tokens);
+  let scope = match Scope::from_tokens(&path, tokens) {
+    Ok(scope) => scope,
+    Err(err) => {
+      eprintln!("{err}");
+      return Ok(ExitCode::FAILURE);
+    }
+  };
 
   debug!("AST Scope: {:#?}", scope);
 
@@ -51,5 +58,5 @@ fn main() -> io::Result<()> {
     Err(err) => eprintln!("compile error: {err}"),
   }
 
-  Ok(())
+  Ok(ExitCode::SUCCESS)
 }

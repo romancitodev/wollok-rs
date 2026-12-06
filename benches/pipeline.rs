@@ -22,14 +22,14 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
   c.bench_function(&format!("parse/{name}"), |b| {
     b.iter(|| {
       let tokens = TokenStream::new(black_box(&src));
-      black_box(Scope::from_tokens(name, tokens))
+      black_box(Scope::from_tokens(name, tokens).expect("lexical error"))
     });
   });
 
   c.bench_function(&format!("parse+compile/{name}"), |b| {
     b.iter(|| {
       let tokens = TokenStream::new(black_box(&src));
-      let scope = Scope::from_tokens(name, tokens);
+      let scope = Scope::from_tokens(name, tokens).expect("lexical error");
       let mut vm = Vm::new();
       wollok_std::install(&mut vm);
       black_box(wollok_compiler::compile(&scope, &mut vm).expect("compile failed"))
@@ -39,7 +39,7 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
   c.bench_function(&format!("parse+compile+run/{name}"), |b| {
     b.iter(|| {
       let tokens = TokenStream::new(black_box(&src));
-      let scope = Scope::from_tokens(name, tokens);
+      let scope = Scope::from_tokens(name, tokens).expect("lexical error");
       let mut vm = Vm::new();
       wollok_std::install(&mut vm);
       let compiled = wollok_compiler::compile(&scope, &mut vm).expect("compile failed");
@@ -64,12 +64,12 @@ fn bench_parse_scaling(c: &mut Criterion) {
       group.bench_function(format!("parse/{fx}/{copies}"), |b| {
         b.iter(|| {
           let tokens = TokenStream::new(black_box(&src));
-          black_box(Scope::from_tokens("scaling", tokens))
+          black_box(Scope::from_tokens("scaling", tokens).expect("lexical error"))
         });
       });
     }
   }
-  group.finish()
+  group.finish();
 }
 
 fn benches(c: &mut Criterion) {

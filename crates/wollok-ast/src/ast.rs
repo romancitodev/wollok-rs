@@ -3,6 +3,7 @@ use std::fmt::Display;
 use tracing::{debug, info, trace};
 
 use wollok_lexer::{
+  error::LexerErr,
   lexer::TokenStream,
   macros::{T, cmt},
 };
@@ -46,15 +47,14 @@ impl Display for Stmt {
 }
 
 impl Scope {
-  #[must_use]
-  pub fn from_tokens(base: &str, tokens: TokenStream<'_>) -> Self {
+  pub fn from_tokens<'t>(base: &'t str, tokens: TokenStream<'t>) -> Result<Self, LexerErr<'t>> {
     info!("Starting AST parsing from tokens for base: {}", base);
-    let result = Ast::new(base, tokens).parse_scope();
+    let result = Ast::new(base, tokens)?.parse_scope();
     info!(
       "Successfully parsed AST scope with {} statements",
       result.0.len()
     );
-    result
+    Ok(result)
   }
 }
 

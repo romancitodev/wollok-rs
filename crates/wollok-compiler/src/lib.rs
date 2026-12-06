@@ -145,13 +145,14 @@ fn collect_classes_into(
 /// duplicate class/object name.
 ///
 /// # Panics
-/// If a method has more than `u32::MAX` params (not a realistic program).
+/// If the builtins fail to lex, or a method has more than `u32::MAX` params.
 #[allow(clippy::too_many_lines)] // one phase per section: builtins, classes, ctors, top-level
 pub fn compile(scope: &Scope, vm: &mut Vm) -> Result<Compiled, CompileError> {
   // Builtins (console, ...) compile like ordinary user source, just
   // parsed first so their objects come before the user's own.
   let builtins_src = vm.builtin_sources.join("\n");
-  let builtins_scope = Scope::from_tokens("<builtins>", TokenStream::new(&builtins_src));
+  let builtins_scope = Scope::from_tokens("<builtins>", TokenStream::new(&builtins_src))
+    .expect("lexical error in builtins");
   let scope: Vec<Stmt> = builtins_scope.iter().chain(scope.iter()).cloned().collect();
 
   let class_like_items: Vec<ClassLike> = scope
@@ -738,7 +739,7 @@ mod tests {
   use wollok_lexer::lexer::TokenStream;
 
   fn compile_source(src: &str) -> (Compiled, Vm) {
-    let scope = Scope::from_tokens("test", TokenStream::new(src));
+    let scope = Scope::from_tokens("test", TokenStream::new(src)).expect("lex");
     let mut vm = Vm::new();
     let compiled = compile(&scope, &mut vm).expect("compilation failed");
     (compiled, vm)
@@ -815,7 +816,7 @@ mod tests {
 
   #[test]
   fn undefined_name_is_a_compile_error_not_a_panic() {
-    let scope = Scope::from_tokens("test", TokenStream::new("nope"));
+    let scope = Scope::from_tokens("test", TokenStream::new("nope")).expect("lex");
     let mut vm = Vm::new();
     let Err(err) = compile(&scope, &mut vm) else {
       panic!("expected a compile error");
