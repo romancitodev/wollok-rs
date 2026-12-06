@@ -93,6 +93,13 @@ impl<'a> ClassLike<'a> {
   }
 }
 
+/// First pass: assigns every class/object a `ClassId` (starting at
+/// `offset`, after the builtin classes, and matching the order
+/// `Program::classes.define` will later be called in — see the
+/// `debug_assert_eq!` in [`compile`]), records its field names in declaration
+/// order, and reserves a global slot for every singleton `object` — all
+/// before any method body gets compiled, so bodies can forward-reference
+/// classes/objects declared later in the file.
 fn collect_classes_into(
   items: &[ClassLike],
   offset: usize,
@@ -158,7 +165,6 @@ pub fn compile(scope: &Scope, vm: &mut Vm) -> Result<Compiled, CompileError> {
     })
     .collect();
 
-  // let (classes, globals) = collect_classes(&class_like_items, vm)?;
   let mut program = Program::default();
   let mut classes = HashMap::new();
 
@@ -274,7 +280,7 @@ pub fn compile(scope: &Scope, vm: &mut Vm) -> Result<Compiled, CompileError> {
     );
     debug_assert_eq!(
       class_id, info.id,
-      "classes/objects must be compiled in the same order collect_classes assigned ids in"
+      "classes/objects must be compiled in the same order collect_classes_into assigned ids in"
     );
   }
 
@@ -385,50 +391,6 @@ fn compile_ctor(
     extra_locals,
     code,
   })))
-}
-
-/// First pass: assigns every class/object a `ClassId` (matching the order
-/// `Program::classes.define` will later be called in — see the
-/// `debug_assert_eq!` above), records its field names in declaration
-/// order, and reserves a global slot for every singleton `object` — all
-/// before any method body gets compiled, so bodies can forward-reference
-/// classes/objects declared later in the file.
-type ClassesAndGlobals = (HashMap<String, ClassInfo>, HashMap<String, GlobalIdx>);
-
-fn collect_classes(items: &[ClassLike], vm: &mut Vm) -> Result<ClassesAndGlobals, CompileError> {
-  let mut classes = HashMap::new();
-  let mut globals = HashMap::new();
-
-  for (i, item) in items.iter().enumerate() {
-    let name = item.name();
-    if classes.contains_key(name) {
-      return Err(CompileError::DuplicateClass(name.to_string()));
-    }
-
-    let fields = item
-      .body()
-      .iter()
-      .filter_map(|member| match member {
-        Item::Const(c) => Some(c.name.clone()),
-        Item::Let(l) => Some(l.name.clone()),
-        Item::Property(p) => Some(p.name.clone()),
-        _ => None,
-      })
-      .collect();
-
-    classes.insert(
-      name.to_owned(),
-      ClassInfo {
-        id: ClassId(u32::try_from(i).unwrap()),
-        fields,
-      },
-    );
-    if item.is_object() {
-      globals.insert(name.to_owned(), vm.reserve_global());
-    }
-  }
-
-  Ok((classes, globals))
 }
 
 /// Compiles one method (or the synthetic top-level `main`) body into flat
