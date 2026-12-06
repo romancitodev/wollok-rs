@@ -154,7 +154,13 @@ impl Ast<'_> {
 
   /// Parses method signature including name and parameters
   pub(crate) fn parse_method_signature(&mut self) -> Signature {
-    let name = self.expect_match("Expected method identifier", |t| t.into_ident());
+    let name = if let Some((op, _, _)) = self.peek_operator() {
+      self.advance(); // We force the operator to be consumed
+      op.as_str().to_owned()
+    } else {
+      self.expect_match("Expected method identifier", |t| t.into_ident())
+    };
+
     self.expect_token(&T!(OpenParen));
     let params = self.parse_identifier_list(&T!(CloseParen));
 

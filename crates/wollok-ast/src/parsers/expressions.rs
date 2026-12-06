@@ -195,7 +195,7 @@ impl Ast<'_> {
   }
 
   /// Peek at the next operator, returning (`BinaryOp`, precedence)
-  fn peek_operator(&mut self) -> Option<(BinaryOp, u8, bool)> {
+  pub(crate) fn peek_operator(&mut self) -> Option<(BinaryOp, u8, bool)> {
     self.peek().and_then(|peeked| {
       let token = &peeked.token.token;
       let result = match token {

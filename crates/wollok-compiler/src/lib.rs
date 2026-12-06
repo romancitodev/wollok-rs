@@ -692,7 +692,7 @@ impl MethodCompiler<'_> {
       _ => {
         self.compile_expr(left)?;
         self.compile_expr(right)?;
-        self.emit_send(binary_op_selector(op), 1);
+        self.emit_send(op.as_str(), 1);
         Ok(())
       }
     }
@@ -728,24 +728,6 @@ impl MethodCompiler<'_> {
       UnaryOp::Not => self.emit_send("negate", 0),
     }
     Ok(())
-  }
-}
-
-fn binary_op_selector(op: &BinaryOp) -> &'static str {
-  match op {
-    BinaryOp::Eq => "==",
-    BinaryOp::Ne => "!=",
-    BinaryOp::Lt => "<",
-    BinaryOp::Le => "<=",
-    BinaryOp::Gt => ">",
-    BinaryOp::Ge => ">=",
-    BinaryOp::Plus => "+",
-    BinaryOp::Minus => "-",
-    BinaryOp::Multiply => "*",
-    BinaryOp::Div => "/",
-    BinaryOp::Modulo => "%",
-    BinaryOp::Pow => "**",
-    BinaryOp::And | BinaryOp::Or => unreachable!("short-circuited before reaching here"),
   }
 }
 

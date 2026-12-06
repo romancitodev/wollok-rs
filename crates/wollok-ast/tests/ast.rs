@@ -571,3 +571,50 @@ fn test_complex_assignment_in_method() {
     ]))],
   );
 }
+
+/// Name and arity of every method (plain or prefixed) declared in `class C`.
+fn signatures(input: &str) -> Vec<(String, usize)> {
+  let scope = parse(input);
+  let [Stmt::Item(Item::Class(class))] = scope.as_slice() else {
+    panic!("expected a single class, got: {scope:?}");
+  };
+  class
+    .body
+    .iter()
+    .filter_map(|item| match item {
+      Item::Method(m) => Some(&m.signature),
+      Item::PrefixedMethod(p) => Some(&p.method.signature),
+      _ => None,
+    })
+    .map(|s| (s.ident.clone(), s.params.len()))
+    .collect()
+}
+
+#[test]
+fn test_binary_operators_as_method_names() {
+  for op in [
+    "+", "-", "*", "/", "%", "**", "<", "<=", ">", ">=", "==", "!=", "&&", "||",
+  ] {
+    let input = format!("class C {{ method {op}(other) {{ return other }} }}");
+    assert_eq!(
+      signatures(&input),
+      vec![(op.to_owned(), 1)],
+      "operator {op}"
+    );
+  }
+}
+
+#[test]
+fn test_native_operator_method() {
+  let input = "class C {\n  native method ==(other)\n  native method toString()\n}";
+  assert_eq!(
+    signatures(input),
+    vec![("==".to_owned(), 1), ("toString".to_owned(), 0)]
+  );
+}
+
+#[test]
+fn test_identifier_method_names_still_parse() {
+  let input = "class C { method suma(a, b) { return a } }";
+  assert_eq!(signatures(input), vec![("suma".to_owned(), 2)]);
+}

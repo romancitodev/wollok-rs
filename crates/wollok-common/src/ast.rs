@@ -26,9 +26,12 @@ pub enum UnaryOp {
   Not,
 }
 
-impl fmt::Display for BinaryOp {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    let op = match self {
+impl BinaryOp {
+  /// The operator as written in source, also its message selector.
+  /// Plain text: [`Display`](fmt::Display) adds color on top.
+  #[must_use]
+  pub fn as_str(&self) -> &'static str {
+    match self {
       BinaryOp::Eq => "==",
       BinaryOp::Ne => "!=",
       BinaryOp::And => "&&",
@@ -44,9 +47,12 @@ impl fmt::Display for BinaryOp {
       BinaryOp::Modulo => "%",
       BinaryOp::Pow => "**",
     }
-    .bright_red()
-    .to_string();
-    write!(f, "{op}")
+  }
+}
+
+impl fmt::Display for BinaryOp {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "{}", self.as_str().bright_red())
   }
 }
 
