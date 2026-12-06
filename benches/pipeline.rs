@@ -49,21 +49,26 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
 }
 
 fn bench_parse_scaling(c: &mut Criterion) {
-  let base = fixture("mensajes");
   let mut group = c.benchmark_group("parse_scaling");
   group.sample_size(100);
 
-  for copies in [1, 12, 42] {
-    let src = base.repeat(copies);
-    group.throughput(Throughput::Bytes(src.len() as u64));
-    group.bench_function(format!("parse/{copies}"), |b| {
-      b.iter(|| {
-        let tokens = TokenStream::new(black_box(&src));
-        black_box(Scope::from_tokens("scaling", tokens))
+  for fx in ["mensajes", "optional"] {
+    let base = fixture(fx);
+    for copies in [1, 12, 42] {
+      let src = base.repeat(copies);
+      group.throughput(Throughput::Bytes(src.len() as u64));
+      // Lexer alone: `parse/N` minus this is what the parser itself costs.
+      group.bench_function(format!("lex/{fx}/{copies}"), |b| {
+        b.iter(|| black_box(TokenStream::new(black_box(&src)).collect_all()));
       });
-    });
+      group.bench_function(format!("parse/{fx}/{copies}"), |b| {
+        b.iter(|| {
+          let tokens = TokenStream::new(black_box(&src));
+          black_box(Scope::from_tokens("scaling", tokens))
+        });
+      });
+    }
   }
-
   group.finish()
 }
 

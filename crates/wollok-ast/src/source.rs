@@ -5,13 +5,14 @@ use wollok_lexer::{
 };
 
 use ariadne::{Color, Label, Report, ReportBuilder, ReportKind, Source};
-use std::{collections::VecDeque, fmt};
+use std::fmt;
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Ast<'a> {
   pub base: &'a str,
   pub last_offset: usize,
-  pub tokens: VecDeque<SpannedToken>,
+  tokens: Vec<SpannedToken>,
+  pos: usize,
 }
 
 #[derive(Debug)]
@@ -27,7 +28,8 @@ impl<'i> Ast<'i> {
     Ast {
       base,
       last_offset: 0,
-      tokens: tokens.collect_deque().unwrap_or_else(|_| VecDeque::new()),
+      tokens: tokens.collect_all().unwrap_or_else(|_| Vec::new()),
+      pos: 0,
     }
   }
 
@@ -59,10 +61,7 @@ impl<'i> Ast<'i> {
 
   /// Move to next token without any checks
   pub fn advance(&mut self) -> Option<SpannedToken> {
-    self
-      .tokens
-      .pop_front()
-      .inspect(|t| self.last_offset = t.span.to)
+    self.next_token()
   }
 
   /// Look at next token without consuming it (simple version)
@@ -77,26 +76,22 @@ impl<'i> Ast<'i> {
   }
 
   pub fn peek<'a>(&'a mut self) -> Option<PeekedToken<'i, 'a>> {
-    self.tokens.pop_front().map(|token| {
-      let last_span = self.last_offset;
-      self.last_offset = token.span.to;
-      PeekedToken {
-        token,
-        last_offset: last_span,
-        src: self,
-      }
+    let last_span = self.last_offset;
+    self.next_token().map(|token| PeekedToken {
+      token,
+      last_offset: last_span,
+      src: self,
     })
   }
 
   pub fn peek_expect<'a>(&'a mut self) -> PeekedToken<'i, 'a> {
+    let last_offset = self.last_offset;
     // The implementation cannot be done with `peek` call
     // because of borrow checker :|
-    let Some(token) = self.tokens.pop_front() else {
+    let Some(token) = self.next_token() else {
       self.error_in_place("Unexpected EOF");
     };
 
-    let last_offset = self.last_offset;
-    self.last_offset = token.span.to;
     PeekedToken {
       token,
       last_offset,
@@ -106,17 +101,13 @@ impl<'i> Ast<'i> {
 
   pub fn expect(&mut self) -> SpannedToken {
     self
-      .tokens
-      .pop_front()
-      .inspect(|t| self.last_offset = t.span.to)
+      .next_token()
       .unwrap_or_else(|| self.error_in_place("Unexpected EOF"))
   }
 
   pub fn expect_msg(&mut self, msg: impl fmt::Display) -> SpannedToken {
     self
-      .tokens
-      .pop_front()
-      .inspect(|t| self.last_offset = t.span.to)
+      .next_token()
       .unwrap_or_else(|| self.error_in_place(format!("Unexpected EOF. {msg}")))
   }
 
@@ -152,17 +143,16 @@ impl<'i> Ast<'i> {
   /// Soft-failing counterpart to `expect_match`, for use inside
   /// `optional()`: returns `None` instead of panicking on a mismatch.
   pub fn try_match<T>(&mut self, predicate: impl FnOnce(SpannedToken) -> Option<T>) -> Option<T> {
-    let first = self.tokens.pop_front()?;
-    self.last_offset = first.span.to;
+    let first = self.next_token()?;
     predicate(first)
   }
 
   pub fn expect_token(&mut self, token: &Token) -> SpannedToken {
-    let mut checkpoint = self.clone();
-    let fetched = self.peek_expect().token;
-    checkpoint.expect_match(format!("{token:#?} but got {fetched:#?}"), |t| {
-      (*t == *token).then_some(t)
-    })
+    let fetched = self.expect_msg(format!("Expected {token:?}"));
+    if fetched == *token {
+      return fetched;
+    }
+    self.error_at(fetched.span, format!("{token:#?} but got {fetched:#?}"))
   }
 
   pub fn error_in_place(&self, msg: impl fmt::Display + Clone) -> ! {
@@ -212,10 +202,14 @@ impl<'i> Ast<'i> {
     panic!("{msg}");
   }
 
+  fn remaining(&self) -> &[SpannedToken] {
+    &self.tokens[self.pos..]
+  }
+
   /// Try parsing with automatic rollback on failure
   pub fn optional<T>(&mut self, mut parser: impl FnMut(&mut Self) -> Option<T>) -> Option<T> {
     // Create a checkpoint by saving the current state
-    let checkpoint_tokens = self.tokens.clone();
+    let checkpoint = self.pos;
     let checkpoint_offset = self.last_offset;
 
     // Try to parse
@@ -223,7 +217,7 @@ impl<'i> Ast<'i> {
       Some(result)
     } else {
       // Rollback on failure
-      self.tokens = checkpoint_tokens;
+      self.pos = checkpoint;
       self.last_offset = checkpoint_offset;
       None
     }
@@ -269,6 +263,13 @@ impl<'i> Ast<'i> {
     elements
   }
 
+  fn next_token(&mut self) -> Option<SpannedToken> {
+    let token = self.tokens.get(self.pos)?.clone();
+    self.pos += 1;
+    self.last_offset = token.span.to;
+    Some(token)
+  }
+
   /// Parse a comma-separated list of identifiers (for method parameters)
   pub fn parse_identifier_list(&mut self, terminator: &Token) -> Vec<crate::item::Ident> {
     self.parse_separated_list(
@@ -286,7 +287,7 @@ impl<'i> Ast<'i> {
   #[must_use]
   pub fn next_significant_is(&self, expected: &Token) -> bool {
     self
-      .tokens
+      .remaining()
       .iter()
       .find(|t| !matches!(t.token, Token::Comment(_) | T!(Newline)))
       .is_some_and(|t| t.token == *expected)
@@ -313,7 +314,7 @@ impl PeekedToken<'_, '_> {
 
   pub fn recover(self) {
     self.src.last_offset = self.last_offset;
-    self.src.tokens.push_front(self.token);
+    self.src.pos -= 1;
   }
 }
 
@@ -334,6 +335,7 @@ mod tests {
     Ast {
       base: "",
       last_offset: 0,
+      pos: 0,
       tokens: tokens
         .into_iter()
         .map(|token| SpannedToken::new(Span::ZERO, token))
@@ -351,7 +353,7 @@ mod tests {
     });
 
     assert_eq!(value, Some(42));
-    assert!(ast.tokens.is_empty());
+    assert!(ast.remaining().is_empty());
   }
 
   #[test]
