@@ -156,7 +156,8 @@ impl<'i> Ast<'i> {
   }
 
   pub fn error_in_place(&self, msg: impl fmt::Display + Clone) -> ! {
-    let span = Span::char(self.last_offset - 1);
+    // Nothing consumed yet (empty input) means offset 0: point at the start.
+    let span = Span::char(self.last_offset.saturating_sub(1));
     self.error_build(
       span,
       |b| {
@@ -380,7 +381,48 @@ mod tests {
     });
 
     assert_eq!(result, None);
-    assert_eq!(ast.tokens.len(), 1);
-    assert_eq!(ast.tokens[0].token, Token::Literal(Literal::Boolean(true)));
+    assert_eq!(ast.remaining().len(), 1);
+    assert_eq!(
+      ast.remaining()[0].token,
+      Token::Literal(Literal::Boolean(true))
+    );
+  }
+
+  #[test]
+  fn expect_token_consumes_a_matching_token() {
+    let mut ast = ast_with(vec![T!(OpenParen), Token::Literal(Literal::Boolean(true))]);
+
+    let token = ast.expect_token(&T!(OpenParen));
+
+    assert_eq!(token.token, T!(OpenParen));
+    assert_eq!(
+      ast.remaining()[0].token,
+      Token::Literal(Literal::Boolean(true))
+    );
+  }
+
+  #[test]
+  #[should_panic(expected = "but got")]
+  fn expect_token_panics_on_a_different_token() {
+    let mut ast = ast_with(vec![Token::Literal(Literal::Boolean(true))]);
+    ast.expect_token(&T!(OpenParen));
+  }
+
+  #[test]
+  #[should_panic(expected = "Unexpected EOF")]
+  fn expect_token_panics_at_eof_even_on_empty_input() {
+    let mut ast = ast_with(vec![]);
+    ast.expect_token(&T!(OpenParen));
+  }
+
+  #[test]
+  fn recover_puts_a_peeked_token_back() {
+    let mut ast = ast_with(vec![T!(OpenParen), T!(CloseParen)]);
+
+    assert!(ast.check(&T!(OpenParen)));
+    assert!(ast.check(&T!(OpenParen)), "check must not consume");
+    assert!(ast.consume(&T!(OpenParen)));
+    assert_eq!(ast.remaining().len(), 1);
+    assert_eq!(ast.remaining()[0].token, T!(CloseParen));
   }
 }
