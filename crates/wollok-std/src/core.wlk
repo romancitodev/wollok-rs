@@ -4,9 +4,18 @@ class Object {
   native method toString()
 }
 
-// Operadores (+ - * / % < <= > >= == !=) pendientes: el parser no admite
-// operadores como nombre de método.
 class Number {
+  native method +(other)
+  native method -(other)
+  native method *(other)
+  native method /(other)
+  native method %(other)
+  native method <(other)
+  native method <=(other)
+  native method >(other)
+  native method >=(other)
+  native method ==(other)
+  native method !=(other)
   native method toString()
 }
 
@@ -15,8 +24,9 @@ class Boolean {
   native method toString()
 }
 
-// `+` pendiente, por lo mismo que en Number.
-class String {}
+class String {
+  native method +(other)
+}
 
 class Array {
   native method add(element)
