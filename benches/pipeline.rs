@@ -1,4 +1,4 @@
-use criterion::{Criterion, criterion_group, criterion_main};
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::fs;
 use std::hint::black_box;
 
@@ -48,9 +48,29 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
   });
 }
 
+fn bench_parse_scaling(c: &mut Criterion) {
+  let base = fixture("mensajes");
+  let mut group = c.benchmark_group("parse_scaling");
+  group.sample_size(100);
+
+  for copies in [1, 12, 42] {
+    let src = base.repeat(copies);
+    group.throughput(Throughput::Bytes(src.len() as u64));
+    group.bench_function(format!("parse/{copies}"), |b| {
+      b.iter(|| {
+        let tokens = TokenStream::new(black_box(&src));
+        black_box(Scope::from_tokens("scaling", tokens))
+      });
+    });
+  }
+
+  group.finish()
+}
+
 fn benches(c: &mut Criterion) {
   bench_fixture(c, "aritmetica");
   bench_fixture(c, "mensajes");
+  bench_parse_scaling(c);
 }
 
 criterion_group!(pipeline, benches);
