@@ -75,7 +75,51 @@ no soportaba prefijos (`override`/`fallible`/`abstract`/`native`) por usar
 `parse_item` en vez de `parse_class_item` — un bug preexistente, no algo
 que introdujera esta pieza.
 
-## 4. Resto (no bloqueante, más lejos)
+## 4. Reescribir el lexer con despacho por primer carácter
+
+El lexer es el cuello de botella del front-end. Medido el 6 de diciembre de
+2026 con `parse_scaling` en `benches/pipeline.rs` (42 copias de
+`mensajes.wlk`), después de quitar el clon de `expect_token`:
+
+| Etapa          | Tiempo   | Throughput |
+| -------------- | -------- | ---------- |
+| Solo lexer     | 17,57 ms | 1,96 MiB/s |
+| Lexer + parser | 19,96 ms | 1,73 MiB/s |
+
+El lexer se lleva el 88% del tiempo.
+
+**Causa (deducida del código, no confirmada con perfilador):** para cada
+token, `next_token` (`wollok-lexer/src/stream/mod.rs`) prueba en orden
+comentario, keywords (25 alternativas una por una), literales, identificador
+y puntuación, hasta que una sirve. Son decenas de intentos fallidos por token,
+y cada uno construye un `LexerErr`. Costos secundarios: `Token::Ident` y
+`Token::Comment` reservan un `String` por token, y los comentarios se guardan
+como tokens que después el parser saltea.
+
+Para confirmarlo antes de reescribir: mover `IdentifierParser` antes de
+`KeywordParser` en el `alt` y medir.
+
+**Arreglo:** despachar por el primer byte con un `match` (espacio, letra,
+dígito, `"`, `/`, puntuación). Una palabra se lee entera y se compara con un
+`match` para decidir entre keyword e identificador.
+
+| Opción                | A favor                                              | En contra                                          |
+| --------------------- | ---------------------------------------------------- | -------------------------------------------------- |
+| A mano (recomendada)  | Estándar, sin dependencias, control total de errores | Más código que logos                               |
+| `logos`               | Muy poco código, DFA generado                        | Dependencia con proc macro, errores menos detallados |
+| winnow con `dispatch!` | Conserva los parsers actuales                        | winnow sigue en el medio                           |
+
+Entre la versión a mano y logos la diferencia de velocidad es chica; las dos
+deberían sacar al lexer del cuello de botella. Si hay dudas, prototipar logos
+y comparar con `lex/42`.
+
+**Hacerlo junto con D3 y D13** (fase F1), que son errores del lexer: el signo
+de los números y `5.toString()`. Así no se arreglan dos veces.
+
+**Criterio de salida:** pasan los tests actuales del lexer, `lex/42` mejora
+al menos un orden de magnitud y deja de ser la mayor parte de `parse/42`.
+
+## 5. Resto (no bloqueante, más lejos)
 
 - Arrays/Sets (`NewArray`/`NewSet` son `todo!()` en el VM).
 - Closures (`NewClosure` es `todo!()`).

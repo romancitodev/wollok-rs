@@ -35,6 +35,13 @@ Bienvenido a la documentación completa de Wollok-rs. Esta documentación está 
    - Mixins
    - Wollok Game
 
+## 🏗️ Para quien contribuye
+
+- **[Arquitectura](arquitectura.md)** - Diagramas del sistema actual y objetivo
+- **[Cómo arrancar con `core.wlk`](core-wlk.md)** - Primer paso de la stdlib
+- **[Diseño de la VM](vm-design.md)** y **[Backlog](backlog.md)**
+- **[Informe de la stdlib](research/informe-stdlib-api.md)**
+
 ## 🔄 Migración
 
 6. **[Comparación con Wollok Original](comparison.md)** - Para usuarios existentes
