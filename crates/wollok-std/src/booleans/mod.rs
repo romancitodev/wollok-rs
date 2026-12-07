@@ -1,20 +1,17 @@
 //! `Bool` native methods. `&&`/`||` are compiled as jumps, not `Send`
 //! (see `wollok-compiler`), so they never reach here.
 
-use wollok_vm::program::Program;
-use wollok_vm::vm::Vm;
-
 pub struct Boolean;
 
 #[wollok::class("Boolean")]
 impl Boolean {
   #[method]
-  fn to_string(_: &mut Vm, _program: &Program, this: bool) -> String {
+  fn to_string(this: bool) -> String {
     this.to_string()
   }
 
   #[method]
-  fn negate(_vm: &mut Vm, _program: &Program, this: bool) -> bool {
+  fn negate(this: bool) -> bool {
     !this
   }
 }
@@ -23,7 +20,9 @@ impl Boolean {
 mod tests {
   use super::*;
   use wollok_vm::native::NativeTable;
+  use wollok_vm::program::Program;
   use wollok_vm::value::Value;
+  use wollok_vm::vm::Vm;
 
   #[test]
   fn negate_flips_the_receiver() {

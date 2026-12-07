@@ -1,7 +1,7 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
-use syn::{Attribute, Ident, ImplItem, ItemImpl, LitStr, Meta};
+use syn::{Attribute, FnArg, Ident, ImplItem, ItemImpl, LitStr, Meta, Type};
 
 #[proc_macro_attribute]
 pub fn object(attr: TokenStream, item: TokenStream) -> TokenStream {
@@ -33,25 +33,35 @@ fn expand(attr: TokenStream2, item: TokenStream2) -> syn::Result<TokenStream2> {
 
     if let Some(attr) = take_attr(&mut method.attrs, "method") {
       let name = wollok_name(&attr, &ident)?;
-      // vm, program and this come first
-      let arity = method
-        .sig
-        .inputs
-        .len()
-        .checked_sub(3)
+      let mut params = Vec::new();
+      let mut values = 0usize;
+      for input in &method.sig.inputs {
+        let FnArg::Typed(input) = input else {
+          return Err(syn::Error::new_spanned(input, "`self` is not supported"));
+        };
+        if let Some(context) = context_of(&input.ty) {
+          params.push(context);
+          continue;
+        }
+        // the first value is the receiver, the rest are arguments
+        let value = if values == 0 {
+          quote!(this)
+        } else {
+          let index = syn::Index::from(values - 1);
+          quote!(args[#index])
+        };
+        values += 1;
+        params.push(quote!(::wollok_vm::native::FromValue::from_value(#value)));
+      }
+      let arity = values
+        .checked_sub(1)
         .and_then(|n| u8::try_from(n).ok())
-        .ok_or_else(|| syn::Error::new_spanned(&method.sig, "expected (vm, program, this, ...)"))?;
-      let args = (0..usize::from(arity)).map(syn::Index::from);
+        .ok_or_else(|| syn::Error::new_spanned(&method.sig, "missing the receiver"))?;
+
       registrations.push(quote! {
         natives.register(#class, #name, #arity, |vm, program, this, args| {
-          use ::wollok_vm::native::{FromValue, IntoValue};
-          let result = Self::#ident(
-            vm,
-            program,
-            FromValue::from_value(this)
-            #(, FromValue::from_value(args[#args]))*
-          );
-          IntoValue::into_value(result, vm)
+          let result = Self::#ident(#(#params),*);
+          ::wollok_vm::native::IntoValue::into_value(result, vm)
         });
       });
     }
@@ -62,11 +72,27 @@ fn expand(attr: TokenStream2, item: TokenStream2) -> syn::Result<TokenStream2> {
     #block
 
     impl #ty {
+      #[allow(unused_variables)]
       pub fn install(natives: &mut ::wollok_vm::native::NativeTable) {
         #( #registrations )*
       }
     }
   })
+}
+
+/// `&mut Vm` and `&Program` are passed through, not converted.
+fn context_of(ty: &Type) -> Option<TokenStream2> {
+  let Type::Reference(reference) = ty else {
+    return None;
+  };
+  let Type::Path(path) = &*reference.elem else {
+    return None;
+  };
+  match path.path.segments.last()?.ident.to_string().as_str() {
+    "Vm" => Some(quote!(vm)),
+    "Program" => Some(quote!(program)),
+    _ => None,
+  }
 }
 
 fn take_attr(attrs: &mut Vec<Attribute>, name: &str) -> Option<Attribute> {
