@@ -3,24 +3,24 @@
 //! To add one: write a `fn(&mut Vm, &Program, Value, &[Value]) -> Value`
 //! below and register it in [`install`].
 
-use wollok_vm::native::{NativeTable, PrimitiveKind};
+use wollok_vm::native::NativeTable;
 use wollok_vm::program::Program;
 use wollok_vm::value::Value;
 use wollok_vm::vm::Vm;
 
 pub fn install(table: &mut NativeTable) {
-  table.register(PrimitiveKind::Int, "+", 1, plus);
-  table.register(PrimitiveKind::Int, "-", 1, minus);
-  table.register(PrimitiveKind::Int, "*", 1, times);
-  table.register(PrimitiveKind::Int, "/", 1, div);
-  table.register(PrimitiveKind::Int, "%", 1, modulo);
-  table.register(PrimitiveKind::Int, "<", 1, lt);
-  table.register(PrimitiveKind::Int, "<=", 1, le);
-  table.register(PrimitiveKind::Int, ">", 1, gt);
-  table.register(PrimitiveKind::Int, ">=", 1, ge);
-  table.register(PrimitiveKind::Int, "==", 1, eq);
-  table.register(PrimitiveKind::Int, "!=", 1, ne);
-  table.register(PrimitiveKind::Int, "toString", 0, to_string);
+  table.register("Number", "+", 1, plus);
+  table.register("Number", "-", 1, minus);
+  table.register("Number", "*", 1, times);
+  table.register("Number", "/", 1, div);
+  table.register("Number", "%", 1, modulo);
+  table.register("Number", "<", 1, lt);
+  table.register("Number", "<=", 1, le);
+  table.register("Number", ">", 1, gt);
+  table.register("Number", ">=", 1, ge);
+  table.register("Number", "==", 1, eq);
+  table.register("Number", "!=", 1, ne);
+  table.register("Number", "toString", 0, to_string);
 }
 
 fn receiver(this: Value) -> i64 {
@@ -106,7 +106,7 @@ mod tests {
     let mut vm = Vm::new();
     let program = Program::default();
     let mut call = |name, a: i64, b: i64| {
-      let f = table.lookup(PrimitiveKind::Int, name, 1).unwrap();
+      let f = table.lookup("Number", name, 1).unwrap();
       f(&mut vm, &program, Value::from(a), &[Value::from(b)])
     };
 
@@ -122,7 +122,7 @@ mod tests {
     let table = table();
     let mut vm = Vm::new();
     let program = Program::default();
-    let f = table.lookup(PrimitiveKind::Int, "<", 1).unwrap();
+    let f = table.lookup("Number", "<", 1).unwrap();
     assert_eq!(
       f(&mut vm, &program, Value::from(2i64), &[Value::from(3i64)]).as_bool(),
       Some(true)
@@ -134,7 +134,7 @@ mod tests {
     let table = table();
     let mut vm = Vm::new();
     let program = Program::default();
-    let f = table.lookup(PrimitiveKind::Int, "==", 1).unwrap();
+    let f = table.lookup("Number", "==", 1).unwrap();
     assert_eq!(
       f(&mut vm, &program, Value::from(5i64), &[Value::from(true)]).as_bool(),
       Some(false)

@@ -1,13 +1,13 @@
 //! Defaults every heap object falls back to when its own class has no
 //! selector for it. Not real inheritance, see docs/backlog.md item 4.
 
-use wollok_vm::native::{NativeTable, PrimitiveKind};
+use wollok_vm::native::NativeTable;
 use wollok_vm::program::Program;
 use wollok_vm::value::Value;
 use wollok_vm::vm::Vm;
 
 pub fn install(table: &mut NativeTable) {
-  table.register(PrimitiveKind::Object, "toString", 0, to_string);
+  table.register("Object", "toString", 0, to_string);
 }
 
 fn to_string(vm: &mut Vm, program: &Program, this: Value, _args: &[Value]) -> Value {
@@ -36,7 +36,7 @@ mod tests {
     assert_eq!(class, ClassId(0));
 
     let obj = Value::from(vm.heap.alloc(class, vec![]));
-    let f = table.lookup(PrimitiveKind::Object, "toString", 0).unwrap();
+    let f = table.lookup("Object", "toString", 0).unwrap();
     let result = f(&mut vm, &program, obj, &[]);
 
     let idx = result.as_str_idx().unwrap();

@@ -13,34 +13,6 @@ use crate::vm::Vm;
 /// plus `&Program` (needed for the default `toString` and for `Vm::send`).
 pub type NativeFn = fn(&mut Vm, &Program, Value, &[Value]) -> Value;
 
-/// What a native method can be registered against. No real `ClassTable`
-/// entry for these, see `vm-design.md`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PrimitiveKind {
-  Int,
-  Float,
-  Bool,
-  Str,
-  /// Not a primitive at all — the fallback bucket for `Value::Object`
-  /// receivers whose class doesn't define the selector itself. The
-  /// closest thing this VM has to a root `Object` class today.
-  Object,
-}
-
-impl PrimitiveKind {
-  /// `None` for `Null`/`Object`, they don't bypass class-based dispatch.
-  #[must_use]
-  pub fn of(value: &Value) -> Option<Self> {
-    match value {
-      Value::Int(_) => Some(Self::Int),
-      Value::Float(_) => Some(Self::Float),
-      Value::Bool(_) => Some(Self::Bool),
-      Value::Str(_) => Some(Self::Str),
-      Value::Null | Value::Object(_) => None,
-    }
-  }
-}
-
 /// How many arguments a registered native method accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Arity {
@@ -58,18 +30,9 @@ impl Arity {
   }
 }
 
-/// A `PrimitiveKind`, or a class name (a builtin singleton's `native
-/// method`, resolved by name since its `ClassId` isn't known yet at
-/// registration time).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Key {
-  Primitive(PrimitiveKind),
-  ClassName(&'static str),
-}
-
 #[derive(Debug)]
 struct Entry {
-  key: Key,
+  class: &'static str,
   name: &'static str,
   arity: Arity,
   method: NativeFn,
@@ -85,41 +48,22 @@ pub struct NativeTable {
 }
 
 impl NativeTable {
-  pub fn register(&mut self, kind: PrimitiveKind, name: &'static str, arity: u8, method: NativeFn) {
+  /// Registers a native method for the given `class`, `selector`, and `arity`.
+  pub fn register(&mut self, class: &'static str, name: &'static str, arity: u8, method: NativeFn) {
     self.entries.push(Entry {
-      key: Key::Primitive(kind),
+      class,
       name,
       arity: Arity::Exact(arity),
       method,
     });
   }
 
-  /// Pins a native method to a class by name, for a builtin singleton's
-  /// `native method` (`console`).
-  pub fn register_for_class(
-    &mut self,
-    class_name: &'static str,
-    name: &'static str,
-    arity: u8,
-    method: NativeFn,
-  ) {
+  /// Registers a variadic native method for the given `class` and `selector`
+  ///
+  /// It's obvious that the Arity is [`Arity::Any`] for variadic methods.
+  pub fn register_variadic(&mut self, class: &'static str, name: &'static str, method: NativeFn) {
     self.entries.push(Entry {
-      key: Key::ClassName(class_name),
-      name,
-      arity: Arity::Exact(arity),
-      method,
-    });
-  }
-
-  /// Same as [`Self::register_for_class`], but matches any argument count.
-  pub fn register_variadic_for_class(
-    &mut self,
-    class_name: &'static str,
-    name: &'static str,
-    method: NativeFn,
-  ) {
-    self.entries.push(Entry {
-      key: Key::ClassName(class_name),
+      class,
       name,
       arity: Arity::Any,
       method,
@@ -127,28 +71,11 @@ impl NativeTable {
   }
 
   #[must_use]
-  pub fn lookup(&self, kind: PrimitiveKind, selector: &str, arity: u8) -> Option<NativeFn> {
-    self.lookup_key(Key::Primitive(kind), selector, arity)
-  }
-
-  #[must_use]
-  pub fn lookup_class(&self, class_name: &str, selector: &str, arity: u8) -> Option<NativeFn> {
+  pub fn lookup(&self, class: &str, selector: &str, arity: u8) -> Option<NativeFn> {
     self
       .entries
       .iter()
-      .find(|e| {
-        matches!(e.key, Key::ClassName(n) if n == class_name)
-          && e.arity.matches(arity)
-          && e.name == selector
-      })
-      .map(|e| e.method)
-  }
-
-  fn lookup_key(&self, key: Key, selector: &str, arity: u8) -> Option<NativeFn> {
-    self
-      .entries
-      .iter()
-      .find(|e| e.key == key && e.arity.matches(arity) && e.name == selector)
+      .find(|e| e.class == class && e.name == selector && e.arity.matches(arity))
       .map(|e| e.method)
   }
 }
@@ -166,13 +93,12 @@ pub fn dispatch(
   args: &[Value],
 ) -> Value {
   let arity = u8::try_from(args.len()).expect("more than 255 args");
-  let found =
-    PrimitiveKind::of(&receiver).and_then(|kind| vm.natives.lookup(kind, selector, arity));
-  match found {
+  let class = class_name_of(&receiver);
+  match vm.natives.lookup(class, selector, arity) {
     Some(method) => method(vm, program, receiver, args),
     None => panic!(
       "{} does not understand #{}",
-      receiver_kind_name(&receiver),
+      class_name_of(&receiver),
       selector
     ),
   }
@@ -181,11 +107,11 @@ pub fn dispatch(
 /// Human-readable receiver name for "X does not understand #y" panics.
 /// Covers `Null`/`Object` too, unlike `PrimitiveKind`.
 #[must_use]
-pub fn receiver_kind_name(value: &Value) -> &'static str {
+pub fn class_name_of(value: &Value) -> &'static str {
   match value {
     Value::Null => "Null",
     Value::Bool(_) => "Boolean",
-    Value::Int(_) => "Integer",
+    Value::Int(_) => "Number",
     Value::Float(_) => "Float",
     Value::Str(_) => "String",
     Value::Object(_) => "Object",
@@ -203,41 +129,41 @@ mod tests {
   #[test]
   fn a_registered_method_is_found_by_kind_name_and_arity() {
     let mut table = NativeTable::default();
-    table.register(PrimitiveKind::Int, "answer", 0, always_42);
+    table.register("Number", "answer", 0, always_42);
 
-    assert!(table.lookup(PrimitiveKind::Int, "answer", 0).is_some());
+    assert!(table.lookup("Number", "answer", 0).is_some());
   }
 
   #[test]
   fn wrong_arity_or_wrong_kind_misses() {
     let mut table = NativeTable::default();
-    table.register(PrimitiveKind::Int, "answer", 0, always_42);
+    table.register("Number", "answer", 0, always_42);
 
-    assert!(table.lookup(PrimitiveKind::Int, "answer", 1).is_none());
-    assert!(table.lookup(PrimitiveKind::Bool, "answer", 0).is_none());
+    assert!(table.lookup("Number", "answer", 1).is_none());
+    assert!(table.lookup("Boolean", "answer", 0).is_none());
   }
 
   #[test]
   fn object_is_a_separate_bucket_from_every_primitive() {
     let mut table = NativeTable::default();
-    table.register(PrimitiveKind::Object, "toString", 0, always_42);
+    table.register("Object", "toString", 0, always_42);
 
-    assert!(table.lookup(PrimitiveKind::Object, "toString", 0).is_some());
-    assert!(table.lookup(PrimitiveKind::Int, "toString", 0).is_none());
+    assert!(table.lookup("Object", "toString", 0).is_some());
+    assert!(table.lookup("Number", "toString", 0).is_none());
   }
 
   #[test]
   fn class_keyed_methods_are_pinned_to_that_exact_class_name() {
     let mut table = NativeTable::default();
-    table.register_for_class("console", "println", 1, always_42);
+    table.register("console", "println", 1, always_42);
 
-    assert!(table.lookup_class("console", "println", 1).is_some());
+    assert!(table.lookup("console", "println", 1).is_some());
     assert!(
-      table.lookup_class("Bird", "println", 1).is_none(),
+      table.lookup("Bird", "println", 1).is_none(),
       "a different class must not see console's native method"
     );
     assert!(
-      table.lookup(PrimitiveKind::Object, "println", 1).is_none(),
+      table.lookup("Object", "println", 1).is_none(),
       "a class-keyed method must not leak into the generic Object bucket"
     );
   }
@@ -245,19 +171,18 @@ mod tests {
   #[test]
   fn variadic_class_keyed_methods_match_any_arity() {
     let mut table = NativeTable::default();
-    table.register_variadic_for_class("console", "println", always_42);
+    table.register_variadic("console", "println", always_42);
 
-    assert!(table.lookup_class("console", "println", 0).is_some());
-    assert!(table.lookup_class("console", "println", 1).is_some());
-    assert!(table.lookup_class("console", "println", 5).is_some());
+    assert!(table.lookup("console", "println", 0).is_some());
+    assert!(table.lookup("console", "println", 1).is_some());
+    assert!(table.lookup("console", "println", 5).is_some());
   }
 
   #[test]
   fn dispatch_calls_the_registered_method() {
     let mut vm = Vm::new();
     let program = Program::default();
-    vm.natives
-      .register(PrimitiveKind::Int, "answer", 0, always_42);
+    vm.natives.register("Number", "answer", 0, always_42);
 
     assert_eq!(
       dispatch(&mut vm, &program, "answer", Value::from(1i64), &[]).as_int(),
@@ -266,7 +191,7 @@ mod tests {
   }
 
   #[test]
-  #[should_panic(expected = "Integer does not understand #nope")]
+  #[should_panic(expected = "Number does not understand #nope")]
   fn dispatch_panics_with_a_clear_message_when_nothing_matches() {
     let mut vm = Vm::new();
     let program = Program::default();
@@ -275,9 +200,9 @@ mod tests {
 
   #[test]
   fn receiver_kind_names_match_wollok_class_names() {
-    assert_eq!(receiver_kind_name(&Value::from(1i64)), "Integer");
-    assert_eq!(receiver_kind_name(&Value::from(1.0f64)), "Float");
-    assert_eq!(receiver_kind_name(&Value::from(true)), "Boolean");
-    assert_eq!(receiver_kind_name(&Value::Null), "Null");
+    assert_eq!(class_name_of(&Value::from(1i64)), "Number");
+    assert_eq!(class_name_of(&Value::from(1.0f64)), "Float");
+    assert_eq!(class_name_of(&Value::from(true)), "Boolean");
+    assert_eq!(class_name_of(&Value::Null), "Null");
   }
 }

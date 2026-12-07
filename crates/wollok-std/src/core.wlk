@@ -4,7 +4,7 @@ class Object {
   native method toString()
 }
 
-class Number {
+class Number inherits Object {
   native method +(other)
   native method -(other)
   native method *(other)
@@ -19,16 +19,16 @@ class Number {
   native method toString()
 }
 
-class Boolean {
+class Boolean inherits Object {
   native method negate()
   native method toString()
 }
 
-class String {
+class String inherits Object {
   native method +(other)
 }
 
-class Array {
+class Array inherits Object {
   native method add(element)
   native method toString()
 }

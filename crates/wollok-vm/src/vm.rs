@@ -126,12 +126,8 @@ impl Vm {
               let selector_name = program.selectors.name_of(*method_name);
               let found = self
                 .natives
-                .lookup_class(program.classes.name_of(class), selector_name, *arg_count)
-                .or_else(|| {
-                  self
-                    .natives
-                    .lookup(native::PrimitiveKind::Object, selector_name, *arg_count)
-                });
+                .lookup(program.classes.name_of(class), selector_name, *arg_count)
+                .or_else(|| self.natives.lookup("Object", selector_name, *arg_count));
               match found {
                 Some(method) => method(self, program, receiver_v, &call_args),
                 None => panic!(
@@ -212,12 +208,8 @@ impl Vm {
       }
       let found = self
         .natives
-        .lookup_class(program.classes.name_of(class), selector, arity)
-        .or_else(|| {
-          self
-            .natives
-            .lookup(native::PrimitiveKind::Object, selector, arity)
-        });
+        .lookup(program.classes.name_of(class), selector, arity)
+        .or_else(|| self.natives.lookup("Object", selector, arity));
       return match found {
         Some(method) => method(self, program, receiver, &args),
         None => panic!(

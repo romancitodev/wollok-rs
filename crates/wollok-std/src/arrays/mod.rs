@@ -1,9 +1,8 @@
 use wollok_vm::{program::Program, value::Value, vm::Vm};
 
 pub fn install(vm: &mut Vm) {
-  vm.natives.register_for_class("Array", "add", 1, add);
-  vm.natives
-    .register_for_class("Array", "toString", 0, to_string);
+  vm.natives.register("Array", "add", 1, add);
+  vm.natives.register("Array", "toString", 0, to_string);
   // vm.natives.register_for_class("Array", "size", 0, size);
   // vm.natives.register_for_class("Array", "get", 1, get);
 }

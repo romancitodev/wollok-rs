@@ -1,13 +1,13 @@
 //! `Str` native methods. Same pattern as `numbers`/`booleans`. Stringify a
 //! non-`Str` argument with `crate::util::stringify`.
 
-use wollok_vm::native::{NativeTable, PrimitiveKind};
+use wollok_vm::native::NativeTable;
 use wollok_vm::program::Program;
 use wollok_vm::value::Value;
 use wollok_vm::vm::Vm;
 
 pub fn install(table: &mut NativeTable) {
-  table.register(PrimitiveKind::Str, "+", 1, concat);
+  table.register("String", "+", 1, concat);
 }
 
 fn value_to_string(vm: &Vm, this: Value) -> String {
@@ -37,7 +37,7 @@ mod tests {
     let a = Value::from(vm.strings.intern("hola, "));
     let b = Value::from(vm.strings.intern("mundo"));
 
-    let f = table.lookup(PrimitiveKind::Str, "+", 1).unwrap();
+    let f = table.lookup("String", "+", 1).unwrap();
     let result = f(vm, &program, a, &[b]);
 
     assert_str(vm, result, "hola, mundo");
@@ -49,7 +49,7 @@ mod tests {
       let a = Value::from(vm.strings.intern("The answer is "));
       let b = Value::from(42i64);
 
-      let f = vm.natives.lookup(PrimitiveKind::Str, "+", 1).unwrap();
+      let f = vm.natives.lookup("String", "+", 1).unwrap();
       let result = f(vm, &program, a, &[b]);
 
       assert_str(vm, result, "The answer is 42");

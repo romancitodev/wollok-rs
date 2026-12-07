@@ -3,7 +3,7 @@ use wollok_ast::{
   item::{Item, Prefix},
 };
 use wollok_lexer::lexer::TokenStream;
-use wollok_vm::{native::PrimitiveKind, vm::Vm};
+use wollok_vm::vm::Vm;
 
 #[test]
 fn every_native_in_core_is_registered() {
@@ -20,13 +20,7 @@ fn every_native_in_core_is_registered() {
       other => panic!("core.wlk solo admite class/object, hay: {other:?}"),
     };
     // Los primitivos se registran por `PrimitiveKind`, el resto por nombre.
-    let kind = match class.as_str() {
-      "Object" => Some(PrimitiveKind::Object),
-      "Number" => Some(PrimitiveKind::Int),
-      "Boolean" => Some(PrimitiveKind::Bool),
-      "String" => Some(PrimitiveKind::Str),
-      _ => None,
-    };
+    let kind = class.as_str();
     for item in body {
       let Item::PrefixedMethod(m) = item else {
         continue;
@@ -36,10 +30,7 @@ fn every_native_in_core_is_registered() {
       }
       let name = &m.method.signature.ident;
       let arity = u8::try_from(m.method.signature.params.len()).unwrap();
-      let found = match kind {
-        Some(kind) => vm.natives.lookup(kind, name, arity),
-        None => vm.natives.lookup_class(class, name, arity),
-      };
+      let found = vm.natives.lookup(kind, name, arity);
       if found.is_none() {
         missing.push(format!("{class}.{name}/{arity}"));
       }
