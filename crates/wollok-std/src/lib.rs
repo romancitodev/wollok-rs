@@ -18,9 +18,9 @@ use wollok_vm::vm::Vm;
 
 pub fn install(vm: &mut Vm) {
   vm.builtin_sources.push(CORE);
-  numbers::install(&mut vm.natives);
+  numbers::Number::install(&mut vm.natives);
   booleans::Boolean::install(&mut vm.natives);
-  strings::install(&mut vm.natives);
+  strings::Str::install(&mut vm.natives);
   objects::install(&mut vm.natives);
   arrays::install(vm);
   console::Console::install(&mut vm.natives);

@@ -1,102 +1,101 @@
-//! `Int` native methods. `Float` has none yet — same pattern, new module.
-//!
-//! To add one: write a `fn(&mut Vm, &Program, Value, &[Value]) -> Value`
-//! below and register it in [`install`].
+//! `Int` native methods. `Float` has none yet: same pattern, new module.
 
-use wollok_vm::native::NativeTable;
 use wollok_vm::program::Program;
 use wollok_vm::value::Value;
 use wollok_vm::vm::Vm;
 
-pub fn install(table: &mut NativeTable) {
-  table.register("Number", "+", 1, plus);
-  table.register("Number", "-", 1, minus);
-  table.register("Number", "*", 1, times);
-  table.register("Number", "/", 1, div);
-  table.register("Number", "%", 1, modulo);
-  table.register("Number", "<", 1, lt);
-  table.register("Number", "<=", 1, le);
-  table.register("Number", ">", 1, gt);
-  table.register("Number", ">=", 1, ge);
-  table.register("Number", "==", 1, eq);
-  table.register("Number", "!=", 1, ne);
-  table.register("Number", "toString", 0, to_string);
-}
+pub struct Number;
 
-fn receiver(this: Value) -> i64 {
-  this
-    .as_int()
-    .expect("registered only for Value::Int receivers")
-}
+#[wollok::class("Number")]
+impl Number {
+  fn receiver(this: Value) -> i64 {
+    this
+      .as_int()
+      .expect("registered only for Value::Int receivers")
+  }
 
-fn to_string(vm: &mut Vm, _program: &Program, this: Value, _args: &[Value]) -> Value {
-  let s = receiver(this).to_string();
-  Value::from(vm.strings.intern(&s))
-}
+  #[method]
+  fn to_string(vm: &mut Vm, _program: &Program, this: Value) -> Value {
+    let s = Self::receiver(this).to_string();
+    Value::from(vm.strings.intern(&s))
+  }
 
-/// # Panics
-/// If the argument isn't an `Int` — arithmetic/ordering across types is a
-/// real type error, unlike `==`/`!=` below, which compare cleanly instead.
-fn arg(args: &[Value]) -> i64 {
-  args[0]
-    .as_int()
-    .unwrap_or_else(|| panic!("expected an Integer argument, got {:?}", args[0]))
-}
+  /// # Panics
+  /// If the argument isn't an `Int` — arithmetic/ordering across types is a
+  /// real type error, unlike `==`/`!=` below, which compare cleanly instead.
+  fn arg(other: Value) -> i64 {
+    other
+      .as_int()
+      .unwrap_or_else(|| panic!("expected an Integer argument, got {other:?}"))
+  }
 
-fn plus(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(receiver(this) + arg(args))
-}
+  #[method(name = "+")]
+  fn plus(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Self::receiver(this) + Self::arg(other))
+  }
 
-fn minus(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(receiver(this) - arg(args))
-}
+  #[method(name = "-")]
+  fn minus(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Self::receiver(this) - Self::arg(other))
+  }
 
-fn times(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(receiver(this) * arg(args))
-}
+  #[method(name = "*")]
+  fn times(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Self::receiver(this) * Self::arg(other))
+  }
 
-fn div(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(receiver(this) / arg(args))
-}
+  #[method(name = "/")]
+  fn div(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Self::receiver(this) / Self::arg(other))
+  }
 
-fn modulo(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(receiver(this) % arg(args))
-}
+  #[method(name = "%")]
+  fn modulo(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Self::receiver(this) % Self::arg(other))
+  }
 
-fn lt(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(receiver(this) < arg(args))
-}
+  #[method(name = "<")]
+  fn lt(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Self::receiver(this) < Self::arg(other))
+  }
 
-fn le(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(receiver(this) <= arg(args))
-}
+  #[method(name = "<=")]
+  fn le(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Self::receiver(this) <= Self::arg(other))
+  }
 
-fn gt(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(receiver(this) > arg(args))
-}
+  #[method(name = ">")]
+  fn gt(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Self::receiver(this) > Self::arg(other))
+  }
 
-fn ge(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(receiver(this) >= arg(args))
-}
+  #[method(name = ">=")]
+  fn ge(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Self::receiver(this) >= Self::arg(other))
+  }
 
-// `==`/`!=` compare against `args[0].as_int()` directly (an `Option<i64>`)
-// instead of going through `arg()`: a type mismatch is just "not equal",
-// not a panic — `5 == "hola"` is `false`, it doesn't blow up.
-fn eq(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(Some(receiver(this)) == args[0].as_int())
-}
+  // `==`/`!=` compare against `other.as_int()` directly (an `Option<i64>`)
+  // instead of going through `arg()`: a type mismatch is just "not equal",
+  // not a panic — `5 == "hola"` is `false`, it doesn't blow up.
+  #[method(name = "==")]
+  fn eq(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Some(Self::receiver(this)) == other.as_int())
+  }
 
-fn ne(_vm: &mut Vm, _program: &Program, this: Value, args: &[Value]) -> Value {
-  Value::from(Some(receiver(this)) != args[0].as_int())
+  #[method(name = "!=")]
+  fn ne(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
+    Value::from(Some(Self::receiver(this)) != other.as_int())
+  }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use wollok_vm::native::NativeTable;
 
   fn table() -> NativeTable {
     let mut table = NativeTable::default();
-    install(&mut table);
+    Number::install(&mut table);
     table
   }
 

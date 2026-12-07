@@ -1,30 +1,28 @@
 //! `Str` native methods. Same pattern as `numbers`/`booleans`. Stringify a
 //! non-`Str` argument with `crate::util::stringify`.
 
-use wollok_vm::native::NativeTable;
 use wollok_vm::program::Program;
 use wollok_vm::value::Value;
 use wollok_vm::vm::Vm;
 
-pub fn install(table: &mut NativeTable) {
-  table.register("String", "+", 1, concat);
-}
+pub struct Str;
 
-fn value_to_string(vm: &Vm, this: Value) -> String {
-  let idx = this
-    .as_str_idx()
-    .expect("registered only for Value::Str receivers");
-  vm.strings.get(idx).to_owned()
-}
+#[wollok::class("String")]
+impl Str {
+  fn to_string(vm: &Vm, this: Value) -> String {
+    let idx = this
+      .as_str_idx()
+      .expect("registered only for Value::Str receivers");
+    vm.strings.get(idx).to_owned()
+  }
 
-fn concat(vm: &mut Vm, program: &Program, this: Value, args: &[Value]) -> Value {
-  let lhs = value_to_string(vm, this);
-  let [rhs] = args else {
-    panic!("expected exactly one argument, got {args:?}");
-  };
-  let rhs = crate::util::stringify(vm, program, *rhs);
-  let combined = format!("{lhs}{rhs}");
-  Value::from(vm.strings.intern(&combined))
+  #[method(name = "+")]
+  fn concat(vm: &mut Vm, program: &Program, this: Value, rhs: Value) -> Value {
+    let lhs = Self::to_string(vm, this);
+    let rhs = crate::util::stringify(vm, program, rhs);
+    let combined = format!("{lhs}{rhs}");
+    Value::from(vm.strings.intern(&combined))
+  }
 }
 
 #[cfg(test)]
@@ -32,8 +30,9 @@ mod tests {
   use super::*;
   use crate::test_fn;
   use crate::testing::assert_str;
+  use wollok_vm::native::NativeTable;
 
-  test_fn!(@isolated concat_joins_two_strings, |vm: &mut Vm, program: Program, table: NativeTable| {
+  test_fn!(@isolated Str::install, concat_joins_two_strings, |vm: &mut Vm, program: Program, table: NativeTable| {
     let a = Value::from(vm.strings.intern("hola, "));
     let b = Value::from(vm.strings.intern("mundo"));
 

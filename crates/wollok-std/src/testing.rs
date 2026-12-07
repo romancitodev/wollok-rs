@@ -12,11 +12,11 @@ pub fn assert_str(vm: &wollok_vm::vm::Vm, value: wollok_vm::value::Value, expect
 /// `NativeTable`) already set up. `$body` gets them as arguments.
 #[macro_export]
 macro_rules! test_fn {
-  (@isolated $name:tt, $body:expr) => {
+  (@isolated $install:path, $name:tt, $body:expr) => {
     #[test]
     fn $name() {
       let mut table = wollok_vm::native::NativeTable::default();
-      install(&mut table);
+      $install(&mut table);
       $body(
         &mut wollok_vm::vm::Vm::new(),
         wollok_vm::program::Program::default(),
