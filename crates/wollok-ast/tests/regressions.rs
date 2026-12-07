@@ -72,3 +72,8 @@ fn negative_literals_still_parse() {
   parse("-2.5");
   assert_eq!(parse("a - -1"), parse("a-(-1)"));
 }
+
+#[test]
+fn float_numbers_with_decimal() {
+  parse("1.0.foo()");
+}

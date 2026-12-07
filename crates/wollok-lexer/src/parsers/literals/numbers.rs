@@ -15,7 +15,7 @@ impl TokenParser for NumberParser {
       take_while(1.., |c: char| c.is_ascii_digit()).map(|s: &str| s), // parte entera
       opt((
         '.',
-        take_while(0.., |c: char| c.is_ascii_digit()).map(|s: &str| s),
+        take_while(1.., |c: char| c.is_ascii_digit()).map(|s: &str| s), // so `5.` isn't a number anymore and stuff like `5.foo()` can work.
       )),
     )
       .with_span()
