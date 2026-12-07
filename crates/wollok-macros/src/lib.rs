@@ -1,50 +1,85 @@
 use proc_macro::TokenStream;
+use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
-use syn::{ImplItem, ItemImpl, LitStr, parse_macro_input};
+use syn::{Attribute, Ident, ImplItem, ItemImpl, LitStr, Meta};
 
-fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
-  let name = parse_macro_input!(attr as LitStr);
-  let mut block = parse_macro_input!(item as ItemImpl);
-  let mut variadics = Vec::new();
-  let mut methods = Vec::new();
+#[proc_macro_attribute]
+pub fn object(attr: TokenStream, item: TokenStream) -> TokenStream {
+  class(attr, item)
+}
+
+#[proc_macro_attribute]
+pub fn class(attr: TokenStream, item: TokenStream) -> TokenStream {
+  expand(attr.into(), item.into())
+    .unwrap_or_else(syn::Error::into_compile_error)
+    .into()
+}
+
+fn expand(attr: TokenStream2, item: TokenStream2) -> syn::Result<TokenStream2> {
+  let class: LitStr = syn::parse2(attr)?;
+  let mut block: ItemImpl = syn::parse2(item)?;
+  let mut registrations = Vec::new();
 
   for item in &mut block.items {
     let ImplItem::Fn(method) = item else { continue };
-    if take_attr(&mut method.attrs, "variadic") {
-      variadics.push(method.sig.ident.clone());
+    let ident = method.sig.ident.clone();
+
+    if let Some(attr) = take_attr(&mut method.attrs, "variadic") {
+      let name = wollok_name(&attr, &ident)?;
+      registrations.push(quote! {
+        natives.register_variadic(#class, #name, Self::#ident);
+      });
     }
-    if take_attr(&mut method.attrs, "method") {
-      let ident = method.sig.ident.clone();
-      let wlk = camel_case(&ident.to_string());
-      let arity = u8::try_from(method.sig.inputs.len() - 3).expect("too many params");
-      let idx = (0..usize::from(arity)).map(syn::Index::from);
-      methods.push(quote! {
-        natives.register(#name, #wlk, #arity, |vm, program, this, args| {
-          Self::#ident(vm, program, this #(, args[#idx])*)
+
+    if let Some(attr) = take_attr(&mut method.attrs, "method") {
+      let name = wollok_name(&attr, &ident)?;
+      // vm, program and this come first
+      let arity = method
+        .sig
+        .inputs
+        .len()
+        .checked_sub(3)
+        .and_then(|n| u8::try_from(n).ok())
+        .ok_or_else(|| syn::Error::new_spanned(&method.sig, "expected (vm, program, this, ...)"))?;
+      let args = (0..usize::from(arity)).map(syn::Index::from);
+      registrations.push(quote! {
+        natives.register(#class, #name, #arity, |vm, program, this, args| {
+          Self::#ident(vm, program, this #(, args[#args])*)
         });
       });
     }
   }
 
   let ty = &block.self_ty;
-  let names: Vec<String> = variadics.iter().map(ToString::to_string).collect();
-  quote! {
+  Ok(quote! {
     #block
 
     impl #ty {
       pub fn install(natives: &mut ::wollok_vm::native::NativeTable) {
-        #( natives.register_variadic(#name, #names, Self::#variadics); )*
-        #( #methods )*
+        #( #registrations )*
       }
     }
-  }
-  .into()
+  })
 }
 
-fn take_attr(attrs: &mut Vec<syn::Attribute>, name: &str) -> bool {
-  let before = attrs.len();
-  attrs.retain(|attr| !attr.path().is_ident(name));
-  attrs.len() < before
+fn take_attr(attrs: &mut Vec<Attribute>, name: &str) -> Option<Attribute> {
+  let index = attrs.iter().position(|attr| attr.path().is_ident(name))?;
+  Some(attrs.remove(index))
+}
+
+/// `name = "..."` if given, otherwise the function name in camel case.
+fn wollok_name(attr: &Attribute, ident: &Ident) -> syn::Result<String> {
+  let mut name = camel_case(&ident.to_string());
+  if let Meta::List(_) = attr.meta {
+    attr.parse_nested_meta(|meta| {
+      if !meta.path.is_ident("name") {
+        return Err(meta.error("expected `name`"));
+      }
+      name = meta.value()?.parse::<LitStr>()?.value();
+      Ok(())
+    })?;
+  }
+  Ok(name)
 }
 
 fn camel_case(snake: &str) -> String {
@@ -62,14 +97,4 @@ fn camel_case(snake: &str) -> String {
       }
     })
     .collect()
-}
-
-#[proc_macro_attribute]
-pub fn object(attr: TokenStream, item: TokenStream) -> TokenStream {
-  expand(attr, item)
-}
-
-#[proc_macro_attribute]
-pub fn class(attr: TokenStream, item: TokenStream) -> TokenStream {
-  expand(attr, item)
 }
