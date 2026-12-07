@@ -13,6 +13,70 @@ use crate::vm::Vm;
 /// plus `&Program` (needed for the default `toString` and for `Vm::send`).
 pub type NativeFn = fn(&mut Vm, &Program, Value, &[Value]) -> Value;
 
+/// A native parameter type.
+pub trait FromValue {
+  /// # Panics
+  /// If `value` is of another kind.
+  fn from_value(value: Value) -> Self;
+}
+
+/// A native return type.
+pub trait IntoValue {
+  fn into_value(self, vm: &mut Vm) -> Value;
+}
+
+impl FromValue for Value {
+  fn from_value(value: Value) -> Self {
+    value
+  }
+}
+
+impl FromValue for i64 {
+  fn from_value(value: Value) -> Self {
+    value
+      .as_int()
+      .unwrap_or_else(|| panic!("expected an Integer, got {value:?}"))
+  }
+}
+
+impl FromValue for bool {
+  fn from_value(value: Value) -> Self {
+    value
+      .as_bool()
+      .unwrap_or_else(|| panic!("expected a Boolean, got {value:?}"))
+  }
+}
+
+impl IntoValue for Value {
+  fn into_value(self, _vm: &mut Vm) -> Value {
+    self
+  }
+}
+
+impl IntoValue for i64 {
+  fn into_value(self, _vm: &mut Vm) -> Value {
+    Value::from(self)
+  }
+}
+
+impl IntoValue for bool {
+  fn into_value(self, _vm: &mut Vm) -> Value {
+    Value::from(self)
+  }
+}
+
+impl IntoValue for String {
+  fn into_value(self, vm: &mut Vm) -> Value {
+    Value::from(vm.strings.intern(&self))
+  }
+}
+
+impl IntoValue for () {
+  fn into_value(self, _vm: &mut Vm) -> Value {
+    Value::Null
+  }
+}
+
 /// How many arguments a registered native method accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Arity {
@@ -225,5 +289,15 @@ mod tests {
     assert_eq!(class_name_of(&Value::from(1.0f64)), "Float");
     assert_eq!(class_name_of(&Value::from(true)), "Boolean");
     assert_eq!(class_name_of(&Value::Null), "Null");
+  }
+
+  #[test]
+  fn values_convert_both_ways() {
+    let mut vm = Vm::new();
+    assert_eq!(i64::from_value(7i64.into_value(&mut vm)), 7);
+    assert!(bool::from_value(true.into_value(&mut vm)));
+    assert!(().into_value(&mut vm).is_null());
+    let text = String::from("hola").into_value(&mut vm);
+    assert_eq!(vm.strings.get(text.as_str_idx().unwrap()), "hola");
   }
 }

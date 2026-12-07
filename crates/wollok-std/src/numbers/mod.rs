@@ -8,83 +8,65 @@ pub struct Number;
 
 #[wollok::class("Number")]
 impl Number {
-  fn receiver(this: Value) -> i64 {
-    this
-      .as_int()
-      .expect("registered only for Value::Int receivers")
-  }
-
   #[method]
-  fn to_string(vm: &mut Vm, _program: &Program, this: Value) -> Value {
-    let s = Self::receiver(this).to_string();
-    Value::from(vm.strings.intern(&s))
-  }
-
-  /// # Panics
-  /// If the argument isn't an `Int` — arithmetic/ordering across types is a
-  /// real type error, unlike `==`/`!=` below, which compare cleanly instead.
-  fn arg(other: Value) -> i64 {
-    other
-      .as_int()
-      .unwrap_or_else(|| panic!("expected an Integer argument, got {other:?}"))
+  fn to_string(_vm: &mut Vm, _program: &Program, this: i64) -> String {
+    this.to_string()
   }
 
   #[method(name = "+")]
-  fn plus(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Self::receiver(this) + Self::arg(other))
+  fn plus(_vm: &mut Vm, _program: &Program, this: i64, other: i64) -> i64 {
+    this + other
   }
 
   #[method(name = "-")]
-  fn minus(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Self::receiver(this) - Self::arg(other))
+  fn minus(_vm: &mut Vm, _program: &Program, this: i64, other: i64) -> i64 {
+    this - other
   }
 
   #[method(name = "*")]
-  fn times(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Self::receiver(this) * Self::arg(other))
+  fn times(_vm: &mut Vm, _program: &Program, this: i64, other: i64) -> i64 {
+    this * other
   }
 
   #[method(name = "/")]
-  fn div(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Self::receiver(this) / Self::arg(other))
+  fn div(_vm: &mut Vm, _program: &Program, this: i64, other: i64) -> i64 {
+    this / other
   }
 
   #[method(name = "%")]
-  fn modulo(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Self::receiver(this) % Self::arg(other))
+  fn modulo(_vm: &mut Vm, _program: &Program, this: i64, other: i64) -> i64 {
+    this % other
   }
 
   #[method(name = "<")]
-  fn lt(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Self::receiver(this) < Self::arg(other))
+  fn lt(_vm: &mut Vm, _program: &Program, this: i64, other: i64) -> bool {
+    this < other
   }
 
   #[method(name = "<=")]
-  fn le(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Self::receiver(this) <= Self::arg(other))
+  fn le(_vm: &mut Vm, _program: &Program, this: i64, other: i64) -> bool {
+    this <= other
   }
 
   #[method(name = ">")]
-  fn gt(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Self::receiver(this) > Self::arg(other))
+  fn gt(_vm: &mut Vm, _program: &Program, this: i64, other: i64) -> bool {
+    this > other
   }
 
   #[method(name = ">=")]
-  fn ge(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Self::receiver(this) >= Self::arg(other))
+  fn ge(_vm: &mut Vm, _program: &Program, this: i64, other: i64) -> bool {
+    this >= other
   }
 
-  // `==`/`!=` compare against `other.as_int()` directly (an `Option<i64>`)
-  // instead of going through `arg()`: a type mismatch is just "not equal",
-  // not a panic — `5 == "hola"` is `false`, it doesn't blow up.
+  // `other` stays a `Value`: `5 == "hola"` is `false`, not a type error.
   #[method(name = "==")]
-  fn eq(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Some(Self::receiver(this)) == other.as_int())
+  fn eq(_vm: &mut Vm, _program: &Program, this: i64, other: Value) -> bool {
+    Some(this) == other.as_int()
   }
 
   #[method(name = "!=")]
-  fn ne(_vm: &mut Vm, _program: &Program, this: Value, other: Value) -> Value {
-    Value::from(Some(Self::receiver(this)) != other.as_int())
+  fn ne(_vm: &mut Vm, _program: &Program, this: i64, other: Value) -> bool {
+    Some(this) != other.as_int()
   }
 }
 

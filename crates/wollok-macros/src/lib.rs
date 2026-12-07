@@ -44,7 +44,14 @@ fn expand(attr: TokenStream2, item: TokenStream2) -> syn::Result<TokenStream2> {
       let args = (0..usize::from(arity)).map(syn::Index::from);
       registrations.push(quote! {
         natives.register(#class, #name, #arity, |vm, program, this, args| {
-          Self::#ident(vm, program, this #(, args[#args])*)
+          use ::wollok_vm::native::{FromValue, IntoValue};
+          let result = Self::#ident(
+            vm,
+            program,
+            FromValue::from_value(this)
+            #(, FromValue::from_value(args[#args]))*
+          );
+          IntoValue::into_value(result, vm)
         });
       });
     }
