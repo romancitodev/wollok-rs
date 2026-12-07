@@ -291,10 +291,7 @@ impl Ast<'_> {
     let mut body = Vec::new();
 
     loop {
-      // Skip newlines
-      if self.consume(&T!(Newline)) {
-        continue;
-      }
+      self.skip_trivia();
 
       // Check for end of object
       if self.check(&T!(CloseBrace)) {
@@ -314,10 +311,7 @@ impl Ast<'_> {
     let mut body = Vec::new();
 
     loop {
-      // Skip newlines
-      if self.consume(&T!(Newline)) {
-        continue;
-      }
+      self.skip_trivia();
 
       // Check for end of object
       if self.check(&T!(CloseBrace)) {

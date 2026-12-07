@@ -77,3 +77,20 @@ fn negative_literals_still_parse() {
 fn float_numbers_with_decimal() {
   parse("1.0.foo()");
 }
+
+#[test]
+fn comments_between_and_after_members() {
+  for kind in ["object a", "class A"] {
+    parse(&format!(
+      "{kind} {{
+        method f() = 1
+        // entre dos
+        method g() {{
+          return 2
+        }}
+
+        // antes de cerrar
+      }}"
+    ));
+  }
+}
