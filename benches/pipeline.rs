@@ -1,4 +1,4 @@
-use criterion::{Criterion, Throughput, criterion_group, criterion_main};
+use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use std::fs;
 use std::hint::black_box;
 
@@ -46,6 +46,28 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
       vm.load(&compiled.program);
       black_box(vm.run_method(&compiled.program, compiled.main, Value::Null, vec![]))
     });
+  });
+
+  c.bench_function(&format!("run/{name}"), |b| {
+    let scope = Scope::from_tokens(name, TokenStream::new(&src)).expect("lexical error");
+    let mut vm = Vm::new();
+    wollok_std::install(&mut vm);
+    let compiled =
+      wollok_compiler::compile(&scope, &vm.builtin_sources).expect("compilation failed");
+
+    b.iter_batched(
+      || {
+        let mut vm = Vm::new();
+        wollok_std::install(&mut vm);
+        vm.load(&compiled.program);
+        vm
+      },
+      |mut vm| {
+        black_box(vm.run_method(&compiled.program, compiled.main, Value::Null, vec![]));
+        vm
+      },
+      BatchSize::SmallInput,
+    );
   });
 }
 
