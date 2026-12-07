@@ -255,18 +255,13 @@ pub fn compile(
       let arity = u8::try_from(method_item.signature.params.len())
         .map_err(|_| CompileError::Unsupported("more than 255 params".to_string()))?;
 
-      let mut mc = MethodCompiler {
-        selectors: &mut program.selectors,
-        consts: &mut program.consts,
-        strings: &mut program.strings,
-        cache_slots: &mut program.cache_slots,
-        classes: &classes,
-        globals: &globals,
-        current_class: Some(info),
-        locals: HashMap::new(),
-        next_slot: u32::from(arity),
-        code: Vec::new(),
-      };
+      let mut mc = MethodCompiler::new(
+        &mut program,
+        &classes,
+        &globals,
+        Some(info),
+        u32::from(arity),
+      );
       for (i, param) in method_item.signature.params.iter().enumerate() {
         mc.locals
           .insert(param.name.clone(), SlotIdx(u32::try_from(i).unwrap()));
@@ -314,18 +309,7 @@ pub fn compile(
     .cloned()
     .collect();
 
-  let mut mc = MethodCompiler {
-    selectors: &mut program.selectors,
-    consts: &mut program.consts,
-    strings: &mut program.strings,
-    cache_slots: &mut program.cache_slots,
-    classes: &classes,
-    globals: &globals,
-    current_class: None,
-    locals: HashMap::new(),
-    next_slot: 0,
-    code: Vec::new(),
-  };
+  let mut mc = MethodCompiler::new(&mut program, &classes, &globals, None, 0);
 
   // Singletons are instantiated once, before any user code runs, and
   // bound to their reserved global slot — in file order.
@@ -381,18 +365,7 @@ fn compile_ctor(
     return Ok(None);
   }
 
-  let mut mc = MethodCompiler {
-    selectors: &mut program.selectors,
-    consts: &mut program.consts,
-    strings: &mut program.strings,
-    cache_slots: &mut program.cache_slots,
-    classes,
-    globals,
-    current_class: Some(info),
-    locals: HashMap::new(),
-    next_slot: 0,
-    code: Vec::new(),
-  };
+  let mut mc = MethodCompiler::new(program, classes, globals, Some(info), 0);
 
   let mut field_idx = 0u32;
   for member in item.body() {
@@ -441,6 +414,29 @@ struct MethodCompiler<'a> {
   locals: HashMap<String, SlotIdx>,
   next_slot: u32,
   code: Vec<Instr>,
+}
+
+impl<'n> MethodCompiler<'n> {
+  pub fn new(
+    program: &'n mut Program,
+    classes: &'n HashMap<String, ClassInfo>,
+    globals: &'n HashMap<String, GlobalIdx>,
+    current_class: Option<&'n ClassInfo>,
+    next_slot: u32,
+  ) -> Self {
+    Self {
+      selectors: &mut program.selectors,
+      consts: &mut program.consts,
+      strings: &mut program.strings,
+      cache_slots: &mut program.cache_slots,
+      classes,
+      globals,
+      current_class,
+      locals: HashMap::default(),
+      next_slot,
+      code: Vec::default(),
+    }
+  }
 }
 
 impl MethodCompiler<'_> {
