@@ -24,13 +24,12 @@ use wollok_common::ast::{BinaryOp, UnaryOp};
 use wollok_lexer::{lexer::TokenStream, token::Literal};
 use wollok_vm::{
   bytecode::{ConstIdx, GlobalIdx, Instr, InstrIdx, SlotIdx},
-  dispatch::MethodRef,
+  dispatch::{CacheSlotIdx, MethodRef},
   heap::{ClassId, FieldIdx},
   method::Method,
   program::Program,
   strings::StringTable,
   value::Value,
-  vm::Vm,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,7 +101,6 @@ impl<'a> ClassLike<'a> {
 fn collect_classes_into(
   items: &[ClassLike],
   classes: &mut HashMap<String, ClassInfo>,
-  vm: &mut Vm,
 ) -> Result<HashMap<String, GlobalIdx>, CompileError> {
   let mut globals = HashMap::new();
   for (i, item) in items.iter().enumerate() {
@@ -129,16 +127,15 @@ fn collect_classes_into(
       },
     );
     if item.is_object() {
-      globals.insert(name.to_owned(), vm.reserve_global());
+      let slot = GlobalIdx(u32::try_from(globals.len()).unwrap());
+      globals.insert(name.to_owned(), slot);
     }
   }
   Ok(globals)
 }
 
-/// Compiles a parsed `Scope` into a runnable `Program`. Reserves inline
-/// cache slots and global slots on `vm` for every send/singleton `object`
-/// compiled, so `vm` must be the same `Vm` the resulting program later
-/// runs on.
+/// Compiles a parsed `Scope`, after `builtins`, into a runnable `Program`.
+/// Call `Vm::load` before running it.
 ///
 /// # Errors
 /// If `scope` uses AST shapes not supported yet, an undefined name, or a
@@ -147,10 +144,10 @@ fn collect_classes_into(
 /// # Panics
 /// If the builtins fail to lex, or a method has more than `u32::MAX` params.
 #[allow(clippy::too_many_lines)] // one phase per section: builtins, classes, ctors, top-level
-pub fn compile(scope: &Scope, vm: &mut Vm) -> Result<Compiled, CompileError> {
+pub fn compile(scope: &Scope, builtins: &[&str]) -> Result<Compiled, CompileError> {
   // Builtins (console, ...) compile like ordinary user source, just
   // parsed first so their objects come before the user's own.
-  let builtins_src = vm.builtin_sources.join("\n");
+  let builtins_src = builtins.join("\n");
   let builtins_scope = Scope::from_tokens("<builtins>", TokenStream::new(&builtins_src))
     .expect("lexical error in builtins");
   let scope: Vec<Stmt> = builtins_scope.iter().chain(scope.iter()).cloned().collect();
@@ -167,7 +164,9 @@ pub fn compile(scope: &Scope, vm: &mut Vm) -> Result<Compiled, CompileError> {
   let mut program = Program::default();
   let mut classes = HashMap::new();
 
-  let globals = collect_classes_into(&class_like_items, &mut classes, vm)?;
+  let globals = collect_classes_into(&class_like_items, &mut classes)?;
+
+  program.globals = u32::try_from(globals.len()).unwrap();
 
   for item in &class_like_items {
     let info = &classes[item.name()];
@@ -227,8 +226,8 @@ pub fn compile(scope: &Scope, vm: &mut Vm) -> Result<Compiled, CompileError> {
       let mut mc = MethodCompiler {
         selectors: &mut program.selectors,
         consts: &mut program.consts,
-        strings: &mut vm.strings,
-        caches: &mut vm.caches,
+        strings: &mut program.strings,
+        cache_slots: &mut program.cache_slots,
         classes: &classes,
         globals: &globals,
         current_class: Some(info),
@@ -257,7 +256,7 @@ pub fn compile(scope: &Scope, vm: &mut Vm) -> Result<Compiled, CompileError> {
       vtable.insert(selector, method_ref);
     }
 
-    let ctor = compile_ctor(item, info, &classes, &globals, &mut program, vm)?;
+    let ctor = compile_ctor(item, info, &classes, &globals, &mut program)?;
 
     let class_id = program.classes.define(
       item.name().to_owned(),
@@ -280,8 +279,8 @@ pub fn compile(scope: &Scope, vm: &mut Vm) -> Result<Compiled, CompileError> {
   let mut mc = MethodCompiler {
     selectors: &mut program.selectors,
     consts: &mut program.consts,
-    strings: &mut vm.strings,
-    caches: &mut vm.caches,
+    strings: &mut program.strings,
+    cache_slots: &mut program.cache_slots,
     classes: &classes,
     globals: &globals,
     current_class: None,
@@ -331,7 +330,6 @@ fn compile_ctor(
   classes: &HashMap<String, ClassInfo>,
   globals: &HashMap<String, GlobalIdx>,
   program: &mut Program,
-  vm: &mut Vm,
 ) -> Result<Option<MethodRef>, CompileError> {
   if info.fields.is_empty() {
     return Ok(None);
@@ -340,8 +338,8 @@ fn compile_ctor(
   let mut mc = MethodCompiler {
     selectors: &mut program.selectors,
     consts: &mut program.consts,
-    strings: &mut vm.strings,
-    caches: &mut vm.caches,
+    strings: &mut program.strings,
+    cache_slots: &mut program.cache_slots,
     classes,
     globals,
     current_class: Some(info),
@@ -388,7 +386,7 @@ struct MethodCompiler<'a> {
   selectors: &'a mut wollok_vm::selector::SelectorTable,
   consts: &'a mut Vec<Value>,
   strings: &'a mut StringTable,
-  caches: &'a mut wollok_vm::dispatch::InlineCacheTable,
+  cache_slots: &'a mut u32,
   classes: &'a HashMap<String, ClassInfo>,
   /// Singleton `object`s, reachable by name from anywhere, not just the
   /// enclosing class/method.
@@ -429,7 +427,8 @@ impl MethodCompiler<'_> {
 
   fn emit_send(&mut self, name: &str, arg_count: u8) {
     let method_name = self.selectors.intern(name, arg_count);
-    let cache_slot = self.caches.reserve_slot();
+    let cache_slot = CacheSlotIdx(*self.cache_slots);
+    *self.cache_slots += 1;
     self.emit(Instr::Send {
       method_name,
       arg_count,
@@ -737,11 +736,13 @@ mod tests {
   use super::*;
   use wollok_ast::ast::Scope;
   use wollok_lexer::lexer::TokenStream;
+  use wollok_vm::vm::Vm;
 
   fn compile_source(src: &str) -> (Compiled, Vm) {
     let scope = Scope::from_tokens("test", TokenStream::new(src)).expect("lex");
     let mut vm = Vm::new();
-    let compiled = compile(&scope, &mut vm).expect("compilation failed");
+    let compiled = compile(&scope, &vm.builtin_sources).expect("compilation failed");
+    vm.load(&compiled.program);
     (compiled, vm)
   }
 
@@ -817,8 +818,7 @@ mod tests {
   #[test]
   fn undefined_name_is_a_compile_error_not_a_panic() {
     let scope = Scope::from_tokens("test", TokenStream::new("nope")).expect("lex");
-    let mut vm = Vm::new();
-    let Err(err) = compile(&scope, &mut vm) else {
+    let Err(err) = compile(&scope, &[]) else {
       panic!("expected a compile error");
     };
     assert_eq!(err, CompileError::UndefinedName("nope".to_string()));

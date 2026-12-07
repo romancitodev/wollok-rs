@@ -1,4 +1,4 @@
-use crate::bytecode::{GlobalIdx, Instr};
+use crate::bytecode::Instr;
 use crate::dispatch::{InlineCacheTable, MethodRef};
 use crate::frame::Frame;
 use crate::heap::Heap;
@@ -29,12 +29,13 @@ impl Vm {
     Self::default()
   }
 
-  /// # Panics
-  /// Panics if more than `u32::MAX` globals get compiled.
-  pub fn reserve_global(&mut self) -> GlobalIdx {
-    let idx = self.globals.len();
-    self.globals.push(Value::Null);
-    GlobalIdx(u32::try_from(idx).expect("more globals than u32::MAX"))
+  pub fn load(&mut self, program: &Program) {
+    self.globals = vec![Value::Null; program.globals as usize];
+    self.strings = program.strings.clone();
+    self.caches = InlineCacheTable::default();
+    for _ in 0..program.cache_slots {
+      self.caches.reserve_slot();
+    }
   }
 
   /// Runs one method to completion and returns its result. Recurses on

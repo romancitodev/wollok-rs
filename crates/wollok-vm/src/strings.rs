@@ -9,7 +9,7 @@ use crate::bytecode::StrIdx;
 /// methods (`toString`, `+` on strings) need somewhere to put their result,
 /// and `Program` is immutable once compiled. See "Principio: los
 /// primitivos nunca son objetos de heap" in `docs/vm-design.md`.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct StringTable {
   ids: HashMap<String, StrIdx>,
   entries: Vec<String>,

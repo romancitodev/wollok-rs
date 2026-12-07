@@ -47,8 +47,9 @@ fn main() -> io::Result<ExitCode> {
 
   let mut vm = Vm::new();
   wollok_std::install(&mut vm);
-  match wollok_compiler::compile(&scope, &mut vm) {
+  match wollok_compiler::compile(&scope, &vm.builtin_sources) {
     Ok(compiled) => {
+      vm.load(&compiled.program);
       let result = vm.run_method(&compiled.program, compiled.main, Value::Null, vec![]);
       match result.as_str_idx() {
         Some(idx) => println!("=> {:?}", vm.strings.get(idx)),
