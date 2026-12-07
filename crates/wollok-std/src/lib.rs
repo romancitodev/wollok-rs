@@ -23,5 +23,5 @@ pub fn install(vm: &mut Vm) {
   strings::install(&mut vm.natives);
   objects::install(&mut vm.natives);
   arrays::install(vm);
-  console::install(vm);
+  console::Console::install(&mut vm.natives);
 }

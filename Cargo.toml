@@ -14,6 +14,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-log = "0.2"
 criterion = { version = "0.8.2", features = ["stable"] }
 hashbrown = "0.17.1"
+proc-macro2 = "1.0.107"
+quote = "1.0.47"
+syn = { version = "3.0.10", features = ["full"] }
 
 [dependencies]
 wollok-ast.path = "./crates/wollok-ast"

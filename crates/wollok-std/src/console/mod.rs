@@ -6,15 +6,17 @@ use wollok_vm::program::Program;
 use wollok_vm::value::Value;
 use wollok_vm::vm::Vm;
 
-pub fn install(vm: &mut Vm) {
-  vm.natives.register_variadic("console", "println", println);
-}
+pub struct Console;
 
-fn println(vm: &mut Vm, program: &Program, _this: Value, args: &[Value]) -> Value {
-  let mut text = String::new();
-  for &arg in args {
-    text.push_str(&crate::util::stringify(vm, program, arg));
+#[wollok::object("console")]
+impl Console {
+  #[variadic]
+  fn println(vm: &mut Vm, program: &Program, _this: Value, args: &[Value]) -> Value {
+    let mut text = String::new();
+    for &arg in args {
+      text.push_str(&crate::util::stringify(vm, program, arg));
+    }
+    println!("{text}");
+    Value::Null
   }
-  println!("{text}");
-  Value::Null
 }
