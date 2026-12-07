@@ -1,206 +1,216 @@
 # Wollok-rs 🦀
 
-[![GitHub Release](https://img.shields.io/github/v/release/romancitodev/wollok-rs)](https://github.com/romancitodev/wollok-rs/releases)
 [![License](https://img.shields.io/github/license/romancitodev/wollok-rs)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-1.80+-blue.svg)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.85+-blue.svg)](https://www.rust-lang.org)
 
-Una implementación moderna de [Wollok](https://www.wollok.org/) en Rust, enfocada en la enseñanza de programación orientada a objetos.
+Una implementación de [Wollok](https://www.wollok.org/) en Rust, enfocada en la enseñanza de programación orientada a objetos.
 
-## 📋 Tabla de Contenidos
+## 📋 Tabla de contenidos
 
 - [🎯 Objetivo](#-objetivo)
-- [🔥 Progreso reciente](#-progreso-reciente)
-  - [⚠️ Comparación contra Wollok real](#️-comparación-contra-wollok-real-injusta-a-propósito)
-- [✨ Características](#-características)
-- [🚀 Instalación](#-instalación)
-- [📚 Documentación del Lenguaje](#-documentación-del-lenguaje)
+- [🚀 Instalación y uso](#-instalación-y-uso)
+- [🔍 Cómo funciona por dentro](#-cómo-funciona-por-dentro)
+- [✅ Qué funciona](#-qué-funciona)
+- [🚧 Qué falta](#-qué-falta)
+- [🔥 Progreso](#-progreso)
+- [⚡ Rendimiento](#-rendimiento)
 - [🏗️ Arquitectura](#️-arquitectura)
+- [📚 Documentación](#-documentación)
+- [🤖 Uso de LLMs](#-uso-de-llms)
+- [🛠️ Desarrollo](#️-desarrollo)
 - [🤝 Contribuir](#-contribuir)
 - [📜 Licencia](#-licencia)
 
 ## 🎯 Objetivo
 
-Wollok-rs es una reimplementación de Wollok en Rust que busca:
+[Wollok](https://www.wollok.org/) es un lenguaje pensado para enseñar programación orientada a objetos. Esto es mi implementación en Rust: lexer, parser, compilador a bytecode y una máquina virtual propia.
 
-- **Mejor rendimiento**: Aprovechando la velocidad y seguridad de Rust
-- **Modularidad**: Arquitectura basada en crates independientes
-- **Extensibilidad**: Diseño que facilita nuevas características
-- **Compatibilidad**: Mantener la esencia pedagógica de Wollok original
+La estoy haciendo para aprender cómo se construye un lenguaje por dentro. Todavía no sirve para reemplazar al Wollok oficial, le falta bastante.
 
-## 🔥 Progreso reciente
+## 🚀 Instalación y uso
 
-Esto dejó de ser "solo parser": hay un compilador (`wollok-compiler`) que baja el AST a bytecode y una VM (`wollok-vm`) que lo corre de punta a punta. `cargo run -- archivo.wlk` ejecuta Wollok de verdad, no solo lo tokeniza.
-
-- **Dispatch por inline cache polimórfica** (4 slots) para los sends a objetos, con el mismo criterio que usan los intérpretes adaptativos de verdad.
-- **Los primitivos (`Int`/`Float`/`Bool`/`Str`) nunca son objetos de heap**: despachan contra una tabla nativa en Rust (`wollok_vm::native`), sin el costo de boxear cada entero.
-- **La stdlib (`wollok-std`) es una crate aparte**, no está hardcodeada en la VM — cada método nativo es una función suelta, registrada por selector, para que crecer la librería no implique tocar el intérprete.
-- **`console` es Wollok real**, compilado como cualquier `object`, con `println` declarado `native` y aridad variable.
-- **`property`/`const property` generan getter y setter solos**, como en el Wollok original.
-
-Ejemplos que corren de verdad (no pseudocódigo) en [`examples/`](examples/). Lo que falta (arrays/sets, closures, `inherits`/`super`, try/catch) está en [`docs/backlog.md`](docs/backlog.md); el porqué de cada decisión de diseño de la VM, en [`docs/vm-design.md`](docs/vm-design.md).
-
-### ⚠️ Comparación contra Wollok real (injusta, a propósito)
-
-Empezamos a medir [`wollok-rs`](.) contra `wollok run` (wollok-ts) sobre un corpus chico y aislado en [`bench/`](bench/) — mismos dos programas, escritos una vez en cada dialecto. Con `hyperfine` (proceso completo, arranque incluido):
-
-| Programa | wollok-rs | wollok-ts | 
-|---|---|---|
-| `aritmetica` (30 sends) | ~14 ms | ~1.2 s |
-| `mensajes` (30 sends cruzados) | ~14 ms | ~1.2 s |
-
-Y por dentro, con `criterion` ([`benches/pipeline.rs`](benches/pipeline.rs), sin el print de la comparación anterior para no medir I/O):
-
-| Fase | `aritmetica` | `mensajes` |
-|---|---|---|
-| parseo | ~0.68 ms | ~0.85 ms |
-| + compilación | ~0.72 ms | ~0.97 ms |
-| + ejecución | ~0.72 ms | ~0.98 ms |
-
-**Por qué esto no es una comparación justa todavía:** wollok-ts arranca una VM de Node completa por cada corrida (~1.2 s son mayormente eso, no "correr el programa"); wollok-rs es un binario nativo que arranca casi gratis. Y sobre todo — **wollok-rs tiene casi nada de stdlib real** (unos pocos métodos de `Int`/`Bool`/`Str`, sin `Float`, sin colecciones, sin closures, sin herencia) contra una implementación completa y madura. Comparar tiempos hoy es más "cuánto tarda arrancar cada runtime" que "qué tan rápido corre Wollok" — va a volverse una comparación real a medida que la stdlib y el lenguaje se acerquen en cobertura.
-
-De paso, armar este benchmark encontró un bug real: `wollok-lexer` capturaba un stack backtrace completo (`Backtrace::force_capture()`) en cada intento de match fallido durante el backtracking normal del parser — hasta ~23 veces por token. Cambiarlo a `Backtrace::capture()` (que respeta `RUST_BACKTRACE`, casi gratis si no está seteado) hizo el lexer **~36x más rápido**. Sin este tipo de benchmarks, ese bug seguía ahí.
-
-## ✨ Características
-
-### ✅ Implementadas
-
-- [x] **Literales**: Números, strings, booleanos, null
-- [x] **Colecciones**: Arrays `[1, 2, 3]` y Sets `#{1, 2, 3}`
-- [x] **Objetos**: Declaración con `object` y cuerpo con propiedades/métodos
-- [x] **Variables**: `const` (inmutables) y `let` (mutables)
-- [x] **Propiedades**: Con `property` para getters/setters automáticos
-- [x] **Métodos**: Con parámetros y cuerpos de bloque o inline
-- [x] **Comentarios**: Soporte para `//` comentarios de línea
-- [x] **Asignaciones**: Expresiones de asignación con `=`
-
-### 🚧 En Desarrollo
-
-- [ ] **Clases**: Declaración, constructores, herencia
-- [ ] **Manejo de Errores**: `fallible` methods con `?` (propagación) y `!` (assertion)
-- [ ] **Closures**: Sintaxis simple `() => expr` (sin llaves)
-- [ ] **Imports**: Sistema de módulos e importaciones
-- [ ] **Tests**: Framework de testing integrado
-- [ ] **Wollok Game**: Librería para juegos
-
-### 📋 Planificadas
-
-- [ ] **Mixins**: Composición de comportamiento
-- [ ] **Herencia**: `inherits` keyword y `super` calls
-- [ ] **Polimorfismo**: Dynamic dispatch
-- [ ] **REPL**: Consola interactiva
-- [ ] **LSP**: Language Server Protocol
-- [ ] **Debugging**: Soporte para debuggers
-
-## 🚀 Instalación
-
-### Prerrequisitos
-
-- Rust 1.80+ ([Instalar Rust](https://rustup.rs/))
-
-### Desde el código fuente
+Necesitás Rust 1.85 o más nuevo ([rustup](https://rustup.rs/)).
 
 ```bash
 git clone https://github.com/romancitodev/wollok-rs.git
 cd wollok-rs
-cargo build --release
+cargo run -- examples/pajaro.wlk
 ```
 
-### Ejecución
+Para ver los logs, incluido el AST: `RUST_LOG=debug`.
 
-```bash
-# Ejecutar el ejemplo incluido
-cargo run
-
-# Con logs de debug
-RUST_LOG=debug cargo run
-```
-
-## 📚 Documentación del Lenguaje
-
-La documentación completa del lenguaje está organizada en módulos:
-
-- **[Características Básicas](docs/basics.md)**: Variables, literales, comentarios
-- **[Objetos](docs/objects.md)**: Declaración, propiedades, métodos
-- **[Colecciones](docs/collections.md)**: Arrays, sets, operaciones
-- **[Expresiones](docs/expressions.md)**: Asignaciones, llamadas a métodos
-- **[Características Avanzadas](docs/advanced.md)**: Features planeadas para el futuro
-- **[Comparación con Wollok Original](docs/comparison.md)**: Diferencias y similitudes
-
-### Ejemplo Rápido
+Un programa que hoy corre:
 
 ```wollok
-object calculadora {
-    property memoria = 0
-    
-    method sumar(a, b) = a + b
-    
-    method guardarEnMemoria(valor) {
-        memoria = valor
-    }
-    
-    method recuperarMemoria() = memoria
+object pepita {
+  property energia = 100
+
+  method volar(km) {
+    energia = energia - km
+  }
+
+  method estaCansada() = energia < 20
 }
 
-const resultado = calculadora.sumar(5, 3)
-calculadora.guardarEnMemoria(resultado)
+pepita.volar(45)
+console.println("pepita tiene " + pepita.energia().toString() + " de energia")
+console.println(pepita.estaCansada())
 ```
+
+Hay más en [`examples/`](examples/).
+
+## 🔍 Cómo funciona por dentro
+
+```mermaid
+flowchart TD
+    SRC["Código .wlk"]
+    LEX["<b>Lexer</b> (wollok-lexer)<br/>Corta el texto en piezas"]
+    PAR["<b>Parser</b> (wollok-ast)<br/>Arma el árbol del programa"]
+    COM["<b>Compilador</b> (wollok-compiler)<br/>Registra clases y objetos<br/>y genera las instrucciones"]
+    VM["<b>VM</b> (wollok-vm)<br/>Ejecuta las instrucciones<br/>y resuelve cada mensaje"]
+    OUT["Salida"]
+    STD["<b>Biblioteca base</b> (wollok-std)<br/>core.wlk y métodos nativos en Rust"]
+
+    SRC --> LEX
+    LEX -->|tokens| PAR
+    PAR -->|AST| COM
+    COM -->|bytecode| VM
+    VM --> OUT
+    STD -.->|core.wlk y firmas nativas| COM
+    STD -.->|métodos nativos| VM
+```
+
+## ✅ Qué funciona
+
+El compilador pasa el AST a bytecode y la VM lo ejecuta. Hoy se puede usar:
+
+- `object` y `class`, con atributos (`const`, `let`) y métodos, en bloque o con `=`
+- `property` y `const property`, que generan el getter y el setter (o solo el getter)
+- `new`, que inicializa los atributos con los valores de su declaración
+- variables locales, asignaciones, `return`, `if` / `else`
+- `self` y envío de mensajes, operadores incluidos
+- `&&` y `||` con cortocircuito
+- arrays literales como `[1, 2, 3]`, con `add` y `toString`
+- `console.println`, con cualquier cantidad de argumentos
+
+La biblioteca base está declarada en [`core.wlk`](crates/wollok-std/src/core.wlk) y los métodos nativos están escritos en Rust:
+
+| Clase     | Métodos                                              |
+| --------- | ---------------------------------------------------- |
+| `Object`  | `toString`                                           |
+| `Number`  | `+ - * / % < <= > >= == !=`, `toString` (solo enteros) |
+| `Boolean` | `negate`, `toString`                                 |
+| `String`  | `+`                                                  |
+| `Array`   | `add`, `toString`                                    |
+
+Cada método nativo es una función de Rust con un atributo. La macro (`wollok-macros`) la registra, cuenta los argumentos y convierte los valores:
+
+```rust
+#[wollok::class("Boolean")]
+impl Boolean {
+  #[method]
+  fn negate(this: bool) -> bool {
+    !this
+  }
+}
+```
+
+Si `core.wlk` declara un `native method` sin implementación, el programa no compila.
+
+## 🚧 Qué falta
+
+El parser reconoce más cosas de las que el compilador sabe ejecutar. Esto es lo que falta:
+
+- herencia: `inherits` se parsea, pero una clase hija no ve los métodos de la madre
+- `super` y mixins
+- argumentos en `new` (se descartan)
+- closures
+- sets (`#{1, 2, 3}` se parsea y no compila)
+- `try` / `catch` / `throw`
+- operaciones con decimales
+- imports, tests de Wollok, REPL
+- recolector de basura: por ahora no se libera memoria
+- recursión profunda: cada mensaje usa la pila de Rust, 1000 niveles andan y 10000 la desbordan
+
+El detalle está en [`docs/backlog.md`](docs/backlog.md).
+
+## 🔥 Progreso
+
+**Agosto de 2025.** Lexer y primeras versiones del parser. CI con tests, clippy y formato.
+
+**Septiembre de 2026.** Terminé de cubrir la sintaxis en el parser. Armé la VM (heap, inline cache de 4 entradas, intérprete), el compilador, `console` y los primeros benchmarks.
+
+**Diciembre de 2026.** Arrays, `core.wlk` como biblioteca base, operadores como nombres de método y varios arreglos en el lexer y el parser. El compilador ya no necesita una VM para compilar. Los métodos nativos ahora se registran por clase, se enlazan al compilar y se escriben con una proc macro.
+
+Algunas decisiones que tomé en el camino:
+
+- Números, booleanos y strings no son objetos del heap. Viajan sin boxing y sus métodos se buscan en una tabla nativa.
+- La biblioteca estándar vive en su propia crate, así agregar un método no implica tocar el intérprete.
+- Cada envío de mensaje a un objeto tiene su cache, para no buscar el método de nuevo cada vez.
+
+## ⚡ Rendimiento
+
+Comparé contra `wollok run` (wollok-ts) con dos programas chicos, escritos en cada dialecto ([`bench/`](bench/)). Medido en septiembre de 2026 con `hyperfine`, proceso completo:
+
+| Programa                       | wollok-rs | wollok-ts |
+| ------------------------------ | --------- | --------- |
+| `aritmetica` (30 mensajes)     | ~14 ms    | ~1,2 s    |
+| `mensajes` (30 mensajes cruzados) | ~14 ms | ~1,2 s    |
+
+No es una comparación justa. Casi todo ese segundo es Node arrancando, y wollok-ts implementa el lenguaje completo mientras que esto implementa una parte. Por ahora mide cuánto tarda en arrancar cada uno.
+
+Los benchmarks sí me sirvieron para encontrar problemas propios. El lexer capturaba un backtrace entero cada vez que un intento de match fallaba, que en un parser con backtracking pasa todo el tiempo. Arreglarlo lo hizo unas 36 veces más rápido. Sigue siendo la parte más lenta del front-end y está anotado para reescribir.
 
 ## 🏗️ Arquitectura
 
-El proyecto está organizado en varios crates:
-
 ```
-wollok-rs/
-├── crates/
-│   ├── wollok-lexer/     # Tokenización y análisis léxico
-│   ├── wollok-ast/       # Parser y AST
-│   ├── wollok-common/    # Tipos y utilidades compartidas
-│   ├── wollok-compiler/  # AST -> bytecode
-│   ├── wollok-vm/        # La VM: heap, dispatch, el intérprete
-│   ├── wollok-std/       # Stdlib nativa (Int/Float/Bool/Str, console)
-│   └── wollok-cli/       # Interfaz de línea de comandos
-└── src/                  # Ejecutable principal
+crates/
+├── wollok-lexer/     texto a tokens
+├── wollok-ast/       tokens a AST
+├── wollok-common/    tipos compartidos
+├── wollok-compiler/  AST a bytecode
+├── wollok-vm/        heap, dispatch e intérprete
+├── wollok-std/       biblioteca base
+├── wollok-macros/    proc macros de la biblioteca base
+└── wollok-cli/
+src/                  el ejecutable
 ```
 
-### Flujo de Procesamiento
+## 📚 Documentación
 
-1. **Lexer** (`wollok-lexer`): Convierte texto a tokens
-2. **Parser** (`wollok-ast`): Genera AST desde tokens
-3. **Compilación** (`wollok-compiler`): AST a bytecode
-4. **Ejecución** (`wollok-vm` + `wollok-std`): la VM corre el bytecode, despachando a la stdlib nativa cuando hace falta
+Sobre el diseño:
+
+- [Arquitectura](docs/arquitectura.md)
+- [Cómo funcionan el compilador y la VM](docs/compilador-y-vm.md)
+- [Diseño de la VM](docs/vm-design.md)
+- [Diseño del core](docs/diseno-core.md) y [guía de `core.wlk`](docs/core-wlk.md)
+- [Informe sobre la API de la stdlib](docs/research/informe-stdlib-api.md)
+
+Sobre el lenguaje (algunas páginas describen cosas que todavía no están implementadas): [básicos](docs/basics.md), [objetos](docs/objects.md), [colecciones](docs/collections.md), [expresiones](docs/expressions.md), [avanzado](docs/advanced.md), [comparación con Wollok](docs/comparison.md).
+
+## 🤖 Uso de LLMs
+
+Usé LLMs como guía, para buscar documentación y como consultoría, con el objetivo de aprender lo necesario para seguir el proyecto por mi cuenta. Parte de ese material quedó en [`docs/`](docs/).
+
+La excepción es una refactorización temprana del parser, de agosto de 2025, hecha con el agente de GitHub Copilot ([#2](https://github.com/romancitodev/wollok-rs/pull/2)).
+
+## 🛠️ Desarrollo
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets
+cargo fmt
+```
+
+Con [`just`](https://github.com/casey/just), `just workspace` corre los tests con `cargo nextest`.
 
 ## 🤝 Contribuir
 
-¡Las contribuciones son bienvenidas! Por favor:
-
-1. Fork el proyecto
-2. Crea tu feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit tus cambios (`git commit -m 'Add some AmazingFeature'`)
-4. Push al branch (`git push origin feature/AmazingFeature`)
-5. Abre un Pull Request
-
-### Desarrollo
-
-```bash
-# Ejecutar tests
-cargo test
-
-# Formatear código
-cargo fmt
-
-# Linter
-cargo clippy
-
-# Con just (opcional)
-just test
-just fmt
-just clippy
-```
+1. Hacé un fork del proyecto
+2. Creá una rama (`git checkout -b feature/mi-cambio`)
+3. Commiteá tus cambios
+4. Abrí un Pull Request
 
 ## 📜 Licencia
 
-Este proyecto está licenciado bajo [LICENSE](LICENSE) - ver el archivo para detalles.
-
----
-
-**Nota**: Este proyecto está en desarrollo activo. Muchas características están planeadas pero no implementadas. Ver [issues](https://github.com/romancitodev/wollok-rs/issues) para el estado actual.
+Ver [LICENSE](LICENSE).

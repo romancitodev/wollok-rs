@@ -21,7 +21,7 @@ de su declaración).
 `Send` ya no asume `Value::Object`: cuando el receptor es un primitivo,
 `vm.rs` lo manda a `wollok_vm::native::dispatch` en vez de al
 vtable/inline-cache (que siguen siendo solo para objetos de heap de
-verdad). `wollok-vm` define únicamente el *mecanismo* — un
+verdad). `wollok-vm` define únicamente el _mecanismo_ — un
 `native::NativeTable` que mapea `(PrimitiveKind, selector, aridad) →
 fn(&mut Vm, Value, &[Value]) -> Value` — sin una sola implementación de
 método adentro. Es la misma idea que usan los runtimes de verdad (slots de
@@ -103,11 +103,11 @@ Para confirmarlo antes de reescribir: mover `IdentifierParser` antes de
 dígito, `"`, `/`, puntuación). Una palabra se lee entera y se compara con un
 `match` para decidir entre keyword e identificador.
 
-| Opción                | A favor                                              | En contra                                          |
-| --------------------- | ---------------------------------------------------- | -------------------------------------------------- |
-| A mano (recomendada)  | Estándar, sin dependencias, control total de errores | Más código que logos                               |
-| `logos`               | Muy poco código, DFA generado                        | Dependencia con proc macro, errores menos detallados |
-| winnow con `dispatch!` | Conserva los parsers actuales                        | winnow sigue en el medio                           |
+| Opción                 | A favor                                              | En contra                                            |
+| ---------------------- | ---------------------------------------------------- | ---------------------------------------------------- |
+| A mano (recomendada)   | Estándar, sin dependencias, control total de errores | Más código que logos                                 |
+| `logos`                | Muy poco código, DFA generado                        | Dependencia con proc macro, errores menos detallados |
+| winnow con `dispatch!` | Conserva los parsers actuales                        | winnow sigue en el medio                             |
 
 Entre la versión a mano y logos la diferencia de velocidad es chica; las dos
 deberían sacar al lexer del cuello de botella. Si hay dudas, prototipar logos
@@ -118,6 +118,18 @@ de los números y `5.toString()`. Así no se arreglan dos veces.
 
 **Criterio de salida:** pasan los tests actuales del lexer, `lex/42` mejora
 al menos un orden de magnitud y deja de ser la mayor parte de `parse/42`.
+
+## Pila de frames propia (después de F2, antes de F4, closures y `try`)
+
+`run_method` se llama a sí mismo en cada `Send`, así que la profundidad de
+Wollok usa la pila de Rust. Medido el 6 de diciembre de 2026 en release: una
+recursión de 1000 niveles anda, una de 10000 desborda. Arreglo: pila de frames
+en la `Vm` y un solo bucle.
+
+## Recolector de basura (más adelante)
+
+El heap no libera objetos y `write_barrier` está vacío. Hace falta cuando haya
+programas que creen muchos objetos.
 
 ## 5. Resto (no bloqueante, más lejos)
 
