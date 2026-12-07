@@ -18,7 +18,7 @@ fn build_class_table(class_count: usize, methods_per_class: usize) -> (ClassTabl
     for method_idx in 0..methods_per_class {
       methods.insert(
         MethodNameIdx(u32::try_from(method_idx).unwrap()),
-        MethodRef(u32::try_from(class_idx * methods_per_class + method_idx).unwrap()),
+        MethodRef::Bytecode(u32::try_from(class_idx * methods_per_class + method_idx).unwrap()),
       );
     }
 

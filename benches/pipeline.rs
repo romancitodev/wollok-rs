@@ -32,7 +32,9 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
       let scope = Scope::from_tokens(name, tokens).expect("lexical error");
       let mut vm = Vm::new();
       wollok_std::install(&mut vm);
-      black_box(wollok_compiler::compile(&scope, &vm.builtin_sources).expect("compile failed"))
+      black_box(
+        wollok_compiler::compile(&scope, &vm.builtin_sources, &vm.natives).expect("compile failed"),
+      )
     });
   });
 
@@ -42,7 +44,8 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
       let scope = Scope::from_tokens(name, tokens).expect("lexical error");
       let mut vm = Vm::new();
       wollok_std::install(&mut vm);
-      let compiled = wollok_compiler::compile(&scope, &vm.builtin_sources).expect("compile failed");
+      let compiled =
+        wollok_compiler::compile(&scope, &vm.builtin_sources, &vm.natives).expect("compile failed");
       vm.load(&compiled.program);
       black_box(vm.run_method(&compiled.program, compiled.main, Value::Null, vec![]))
     });
@@ -52,8 +55,8 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
     let scope = Scope::from_tokens(name, TokenStream::new(&src)).expect("lexical error");
     let mut vm = Vm::new();
     wollok_std::install(&mut vm);
-    let compiled =
-      wollok_compiler::compile(&scope, &vm.builtin_sources).expect("compilation failed");
+    let compiled = wollok_compiler::compile(&scope, &vm.builtin_sources, &vm.natives)
+      .expect("compilation failed");
 
     b.iter_batched(
       || {

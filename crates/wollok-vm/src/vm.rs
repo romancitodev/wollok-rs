@@ -52,6 +52,10 @@ impl Vm {
     receiver: Value,
     args: Vec<Value>,
   ) -> Value {
+    if let MethodRef::Native(idx) = method_ref {
+      let function = self.natives.get(idx);
+      return function(self, program, receiver, &args);
+    }
     let method = program.methods.get(method_ref);
 
     let mut locals = args;

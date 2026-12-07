@@ -94,11 +94,14 @@ mod tests {
   #[test]
   fn lookup_finds_a_defined_selector() {
     let mut vtable = HashMap::new();
-    vtable.insert(MethodNameIdx(0), MethodRef(10));
+    vtable.insert(MethodNameIdx(0), MethodRef::Bytecode(10));
     let mut classes = ClassTable::default();
     let class = classes.define("Point", 2, None, vtable);
 
-    assert_eq!(classes.lookup(class, MethodNameIdx(0)), Some(MethodRef(10)));
+    assert_eq!(
+      classes.lookup(class, MethodNameIdx(0)),
+      Some(MethodRef::Bytecode(10))
+    );
     assert_eq!(classes.field_count(class), 2);
     assert_eq!(classes.name_of(class), "Point");
   }
@@ -116,15 +119,21 @@ mod tests {
   #[test]
   fn distinct_classes_have_independent_vtables() {
     let mut vtable_a = HashMap::new();
-    vtable_a.insert(MethodNameIdx(0), MethodRef(1));
+    vtable_a.insert(MethodNameIdx(0), MethodRef::Bytecode(1));
     let mut vtable_b = HashMap::new();
-    vtable_b.insert(MethodNameIdx(0), MethodRef(2));
+    vtable_b.insert(MethodNameIdx(0), MethodRef::Bytecode(2));
 
     let mut classes = ClassTable::default();
     let a = classes.define("A", 0, None, vtable_a);
     let b = classes.define("B", 0, None, vtable_b);
 
-    assert_eq!(classes.lookup(a, MethodNameIdx(0)), Some(MethodRef(1)));
-    assert_eq!(classes.lookup(b, MethodNameIdx(0)), Some(MethodRef(2)));
+    assert_eq!(
+      classes.lookup(a, MethodNameIdx(0)),
+      Some(MethodRef::Bytecode(1))
+    );
+    assert_eq!(
+      classes.lookup(b, MethodNameIdx(0)),
+      Some(MethodRef::Bytecode(2))
+    );
   }
 }

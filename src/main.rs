@@ -47,7 +47,7 @@ fn main() -> io::Result<ExitCode> {
 
   let mut vm = Vm::new();
   wollok_std::install(&mut vm);
-  match wollok_compiler::compile(&scope, &vm.builtin_sources) {
+  match wollok_compiler::compile(&scope, &vm.builtin_sources, &vm.natives) {
     Ok(compiled) => {
       vm.load(&compiled.program);
       let result = vm.run_method(&compiled.program, compiled.main, Value::Null, vec![]);

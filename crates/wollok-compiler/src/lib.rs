@@ -18,7 +18,7 @@ use hashbrown::HashMap;
 use wollok_ast::{
   ast::{Scope, Stmt},
   expr::{Block, Expr},
-  item::{Item, ItemClass, ItemObject},
+  item::{Item, ItemClass, ItemObject, Prefix},
 };
 use wollok_common::ast::{BinaryOp, UnaryOp};
 use wollok_lexer::{lexer::TokenStream, token::Literal};
@@ -27,6 +27,7 @@ use wollok_vm::{
   dispatch::{CacheSlotIdx, MethodRef},
   heap::{ClassId, FieldIdx, classes},
   method::Method,
+  native::NativeTable,
   program::Program,
   strings::StringTable,
   value::Value,
@@ -38,6 +39,7 @@ pub enum CompileError {
   Unsupported(String),
   UndefinedName(String),
   DuplicateClass(String),
+  MissingNative(String),
 }
 
 impl std::fmt::Display for CompileError {
@@ -46,6 +48,7 @@ impl std::fmt::Display for CompileError {
       CompileError::Unsupported(what) => write!(f, "not supported yet: {what}"),
       CompileError::UndefinedName(name) => write!(f, "undefined name: {name}"),
       CompileError::DuplicateClass(name) => write!(f, "duplicate class: {name}"),
+      CompileError::MissingNative(name) => write!(f, "missing native: {name}"),
     }
   }
 }
@@ -144,7 +147,11 @@ fn collect_classes_into(
 /// # Panics
 /// If the builtins fail to lex, or a method has more than `u32::MAX` params.
 #[allow(clippy::too_many_lines)] // one phase per section: builtins, classes, ctors, top-level
-pub fn compile(scope: &Scope, builtins: &[&str]) -> Result<Compiled, CompileError> {
+pub fn compile(
+  scope: &Scope,
+  builtins: &[&str],
+  natives: &NativeTable,
+) -> Result<Compiled, CompileError> {
   // Builtins (console, ...) compile like ordinary user source, just
   // parsed first so their objects come before the user's own.
 
@@ -217,6 +224,26 @@ pub fn compile(scope: &Scope, builtins: &[&str]) -> Result<Compiled, CompileErro
           )));
         }
       };
+      if let Item::PrefixedMethod(prefixed) = member
+        && prefixed.prefix == Prefix::Native
+      {
+        let arity = u8::try_from(method_item.signature.params.len())
+          .map_err(|_| CompileError::Unsupported("more than 255 params".to_string()))?;
+        let native = natives
+          .find(item.name(), &method_item.signature.ident, arity)
+          .ok_or_else(|| {
+            CompileError::MissingNative(format!(
+              "{}.{}/{arity}",
+              item.name(),
+              method_item.signature.ident
+            ))
+          })?;
+        let selector = program
+          .selectors
+          .intern(&method_item.signature.ident, arity);
+        vtable.insert(selector, MethodRef::Native(native));
+        continue;
+      }
       // Abstract/native methods have no body; nothing to run (yet).
       let Some(body) = &method_item.body else {
         continue;
@@ -748,7 +775,7 @@ mod tests {
   fn compile_source(src: &str) -> (Compiled, Vm) {
     let scope = Scope::from_tokens("test", TokenStream::new(src)).expect("lex");
     let mut vm = Vm::new();
-    let compiled = compile(&scope, &vm.builtin_sources).expect("compilation failed");
+    let compiled = compile(&scope, &vm.builtin_sources, &vm.natives).expect("compilation failed");
     vm.load(&compiled.program);
     (compiled, vm)
   }
@@ -825,7 +852,7 @@ mod tests {
   #[test]
   fn undefined_name_is_a_compile_error_not_a_panic() {
     let scope = Scope::from_tokens("test", TokenStream::new("nope")).expect("lex");
-    let Err(err) = compile(&scope, &[]) else {
+    let Err(err) = compile(&scope, &[], &NativeTable::default()) else {
       panic!("expected a compile error");
     };
     assert_eq!(err, CompileError::UndefinedName("nope".to_string()));

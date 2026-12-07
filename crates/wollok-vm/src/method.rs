@@ -22,12 +22,15 @@ impl MethodTable {
   pub fn define(&mut self, method: Method) -> MethodRef {
     let idx = self.methods.len();
     self.methods.push(method);
-    MethodRef(u32::try_from(idx).expect("more than u32::MAX methods"))
+    MethodRef::Bytecode(u32::try_from(idx).expect("more than u32::MAX methods"))
   }
 
   #[must_use]
   pub fn get(&self, method_ref: MethodRef) -> &Method {
-    &self.methods[method_ref.0 as usize]
+    match method_ref {
+      MethodRef::Bytecode(idx) => &self.methods[idx as usize],
+      MethodRef::Native(_) => unreachable!(),
+    }
   }
 }
 

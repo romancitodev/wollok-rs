@@ -2,7 +2,12 @@ use crate::heap::ClassId;
 
 /// Points at a compiled method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct MethodRef(pub u32);
+pub enum MethodRef {
+  /// points at [`MethodTable`]
+  Bytecode(u32),
+  /// points at [`NativeTable`]
+  Native(u32),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CacheSlotIdx(pub u32);
@@ -90,8 +95,8 @@ mod tests {
     let mut cache = InlineCache::default();
     assert_eq!(cache.lookup(ClassId(1)), None);
 
-    cache.store(ClassId(1), MethodRef(42));
-    assert_eq!(cache.lookup(ClassId(1)), Some(MethodRef(42)));
+    cache.store(ClassId(1), MethodRef::Bytecode(42));
+    assert_eq!(cache.lookup(ClassId(1)), Some(MethodRef::Bytecode(42)));
     assert_eq!(
       cache.lookup(ClassId(2)),
       None,
@@ -106,8 +111,11 @@ mod tests {
     let b = table.reserve_slot();
     assert_ne!(a, b);
 
-    table.get_mut(a).store(ClassId(1), MethodRef(7));
-    assert_eq!(table.get(a).lookup(ClassId(1)), Some(MethodRef(7)));
+    table.get_mut(a).store(ClassId(1), MethodRef::Bytecode(7));
+    assert_eq!(
+      table.get(a).lookup(ClassId(1)),
+      Some(MethodRef::Bytecode(7))
+    );
     assert_eq!(table.get(b).lookup(ClassId(1)), None);
   }
 
@@ -123,11 +131,11 @@ mod tests {
     // The whole point of going polymorphic: alternating between a
     // couple of classes at the same call-site must not thrash.
     let mut cache = InlineCache::default();
-    cache.store(ClassId(1), MethodRef(1));
-    cache.store(ClassId(2), MethodRef(2));
+    cache.store(ClassId(1), MethodRef::Bytecode(1));
+    cache.store(ClassId(2), MethodRef::Bytecode(2));
 
-    assert_eq!(cache.lookup(ClassId(1)), Some(MethodRef(1)));
-    assert_eq!(cache.lookup(ClassId(2)), Some(MethodRef(2)));
+    assert_eq!(cache.lookup(ClassId(1)), Some(MethodRef::Bytecode(1)));
+    assert_eq!(cache.lookup(ClassId(2)), Some(MethodRef::Bytecode(2)));
   }
 
   #[test]
@@ -136,19 +144,19 @@ mod tests {
     // changes (e.g. the method got recompiled) — must not consume a
     // second slot.
     let mut cache = InlineCache::default();
-    cache.store(ClassId(1), MethodRef(1));
-    cache.store(ClassId(1), MethodRef(2));
-    assert_eq!(cache.lookup(ClassId(1)), Some(MethodRef(2)));
+    cache.store(ClassId(1), MethodRef::Bytecode(1));
+    cache.store(ClassId(1), MethodRef::Bytecode(2));
+    assert_eq!(cache.lookup(ClassId(1)), Some(MethodRef::Bytecode(2)));
   }
 
   #[test]
   fn all_four_slots_are_usable_at_once() {
     let mut cache = InlineCache::default();
     for i in 0..4 {
-      cache.store(ClassId(i), MethodRef(i * 10));
+      cache.store(ClassId(i), MethodRef::Bytecode(i * 10));
     }
     for i in 0..4 {
-      assert_eq!(cache.lookup(ClassId(i)), Some(MethodRef(i * 10)));
+      assert_eq!(cache.lookup(ClassId(i)), Some(MethodRef::Bytecode(i * 10)));
     }
   }
 
@@ -156,21 +164,21 @@ mod tests {
   fn a_fifth_distinct_class_evicts_the_oldest_one() {
     let mut cache = InlineCache::default();
     for i in 0..4 {
-      cache.store(ClassId(i), MethodRef(i));
+      cache.store(ClassId(i), MethodRef::Bytecode(i));
     }
     // Slot 0 (ClassId(0)) was written first, so it's the one a
     // round-robin eviction picks once every slot is full.
-    cache.store(ClassId(4), MethodRef(4));
+    cache.store(ClassId(4), MethodRef::Bytecode(4));
 
     assert_eq!(
       cache.lookup(ClassId(0)),
       None,
       "the oldest entry should have been evicted"
     );
-    assert_eq!(cache.lookup(ClassId(1)), Some(MethodRef(1)));
-    assert_eq!(cache.lookup(ClassId(2)), Some(MethodRef(2)));
-    assert_eq!(cache.lookup(ClassId(3)), Some(MethodRef(3)));
-    assert_eq!(cache.lookup(ClassId(4)), Some(MethodRef(4)));
+    assert_eq!(cache.lookup(ClassId(1)), Some(MethodRef::Bytecode(1)));
+    assert_eq!(cache.lookup(ClassId(2)), Some(MethodRef::Bytecode(2)));
+    assert_eq!(cache.lookup(ClassId(3)), Some(MethodRef::Bytecode(3)));
+    assert_eq!(cache.lookup(ClassId(4)), Some(MethodRef::Bytecode(4)));
   }
 
   #[test]
@@ -180,13 +188,13 @@ mod tests {
     // last empty slot should start the eviction rotation.
     let mut cache = InlineCache::default();
     for i in 0..3 {
-      cache.store(ClassId(i), MethodRef(i));
+      cache.store(ClassId(i), MethodRef::Bytecode(i));
     }
-    cache.store(ClassId(0), MethodRef(99)); // update in place, slot 3 still empty
+    cache.store(ClassId(0), MethodRef::Bytecode(99)); // update in place, slot 3 still empty
 
-    cache.store(ClassId(3), MethodRef(3)); // fills the last empty slot
-    assert_eq!(cache.lookup(ClassId(0)), Some(MethodRef(99)));
-    assert_eq!(cache.lookup(ClassId(3)), Some(MethodRef(3)));
+    cache.store(ClassId(3), MethodRef::Bytecode(3)); // fills the last empty slot
+    assert_eq!(cache.lookup(ClassId(0)), Some(MethodRef::Bytecode(99)));
+    assert_eq!(cache.lookup(ClassId(3)), Some(MethodRef::Bytecode(3)));
   }
 
   #[test]
@@ -204,15 +212,21 @@ mod tests {
     let b = table.reserve_slot();
     let c = table.reserve_slot();
 
-    table.get_mut(a).store(ClassId(1), MethodRef(10));
-    table.get_mut(c).store(ClassId(2), MethodRef(30));
+    table.get_mut(a).store(ClassId(1), MethodRef::Bytecode(10));
+    table.get_mut(c).store(ClassId(2), MethodRef::Bytecode(30));
 
-    assert_eq!(table.get(a).lookup(ClassId(1)), Some(MethodRef(10)));
+    assert_eq!(
+      table.get(a).lookup(ClassId(1)),
+      Some(MethodRef::Bytecode(10))
+    );
     assert_eq!(
       table.get(b).lookup(ClassId(1)),
       None,
       "b was never stored into"
     );
-    assert_eq!(table.get(c).lookup(ClassId(2)), Some(MethodRef(30)));
+    assert_eq!(
+      table.get(c).lookup(ClassId(2)),
+      Some(MethodRef::Bytecode(30))
+    );
   }
 }

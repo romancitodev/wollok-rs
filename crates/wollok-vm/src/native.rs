@@ -70,13 +70,29 @@ impl NativeTable {
     });
   }
 
+  /// Position of a native method, for `MethodRef::Native`.
+  ///
+  /// # Panics
+  /// If the table holds more than `u32::MAX` methods.
   #[must_use]
-  pub fn lookup(&self, class: &str, selector: &str, arity: u8) -> Option<NativeFn> {
+  pub fn find(&self, class: &str, selector: &str, arity: u8) -> Option<u32> {
     self
       .entries
       .iter()
-      .find(|e| e.class == class && e.name == selector && e.arity.matches(arity))
-      .map(|e| e.method)
+      .position(|e| e.class == class && e.name == selector && e.arity.matches(arity))
+      .map(|idx| u32::try_from(idx).expect("more than u32::MAX natives"))
+  }
+
+  /// # Panics
+  /// If `idx` did not come from [`Self::find`].
+  #[must_use]
+  pub fn get(&self, idx: u32) -> NativeFn {
+    self.entries[idx as usize].method
+  }
+
+  #[must_use]
+  pub fn lookup(&self, class: &str, selector: &str, arity: u8) -> Option<NativeFn> {
+    self.find(class, selector, arity).map(|idx| self.get(idx))
   }
 }
 
