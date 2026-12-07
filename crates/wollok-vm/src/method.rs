@@ -10,6 +10,18 @@ pub struct Method {
   pub code: Vec<Instr>,
 }
 
+impl Method {
+  #[must_use]
+  pub fn new(selector: MethodNameIdx, arity: u8, extra_locals: u32, code: Vec<Instr>) -> Self {
+    Self {
+      selector,
+      arity,
+      extra_locals,
+      code,
+    }
+  }
+}
+
 /// Compiled method bodies, indexed by `MethodRef`.
 #[derive(Debug, Default)]
 pub struct MethodTable {

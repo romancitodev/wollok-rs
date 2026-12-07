@@ -56,6 +56,7 @@ impl Heap {
     self.objects[obj.0 as usize].fields.push(value);
   }
 
+  #[must_use]
   pub fn fields(&self, obj: ObjRef) -> &[Value] {
     &self.objects[obj.0 as usize].fields
   }

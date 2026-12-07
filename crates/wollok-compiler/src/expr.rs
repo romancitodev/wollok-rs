@@ -1,0 +1,396 @@
+//! Method bodies and expressions to bytecode.
+
+use hashbrown::HashMap;
+use wollok_ast::{
+  ast::Stmt,
+  expr::{Block, Expr},
+  item::Item,
+};
+use wollok_common::ast::{BinaryOp, UnaryOp};
+use wollok_lexer::token::Literal;
+use wollok_vm::{
+  bytecode::{ConstIdx, GlobalIdx, Instr, InstrIdx, SlotIdx},
+  dispatch::CacheSlotIdx,
+  heap::FieldIdx,
+  program::Program,
+  strings::StringTable,
+  value::Value,
+};
+
+use crate::{class::ClassInfo, error::CompileError};
+
+/// Compiles one method (or the synthetic top-level `main`) body into flat
+/// bytecode. Locals are a single flat namespace per method (no per-block
+/// shadowing) — matches what a stack of slots buys you without a real
+/// scope stack, and nothing in this compiler's scope needs shadowing yet.
+pub(crate) struct MethodCompiler<'a> {
+  selectors: &'a mut wollok_vm::selector::SelectorTable,
+  consts: &'a mut Vec<Value>,
+  strings: &'a mut StringTable,
+  cache_slots: &'a mut u32,
+  classes: &'a HashMap<String, ClassInfo>,
+  /// Singleton `object`s, reachable by name from anywhere, not just the
+  /// enclosing class/method.
+  globals: &'a HashMap<String, GlobalIdx>,
+  current_class: Option<&'a ClassInfo>,
+  pub(crate) locals: HashMap<String, SlotIdx>,
+  pub(crate) next_slot: u32,
+  pub(crate) code: Vec<Instr>,
+}
+
+impl<'n> MethodCompiler<'n> {
+  pub(crate) fn new(
+    program: &'n mut Program,
+    classes: &'n HashMap<String, ClassInfo>,
+    globals: &'n HashMap<String, GlobalIdx>,
+    current_class: Option<&'n ClassInfo>,
+    next_slot: u32,
+  ) -> Self {
+    Self {
+      selectors: &mut program.selectors,
+      consts: &mut program.consts,
+      strings: &mut program.strings,
+      cache_slots: &mut program.cache_slots,
+      classes,
+      globals,
+      current_class,
+      locals: HashMap::default(),
+      next_slot,
+      code: Vec::default(),
+    }
+  }
+}
+
+impl MethodCompiler<'_> {
+  pub(crate) fn emit(&mut self, instr: Instr) -> usize {
+    self.code.push(instr);
+    self.code.len() - 1
+  }
+
+  /// Patches a previously emitted `Jump`/`JumpIfFalse` at `idx` to land
+  /// on the next instruction that gets emitted.
+  fn patch_to_here(&mut self, idx: usize) {
+    let target = InstrIdx(u32::try_from(self.code.len()).unwrap());
+    match &mut self.code[idx] {
+      Instr::Jump(t) | Instr::JumpIfFalse(t) => *t = target,
+      other => unreachable!("patch_to_here on a non-jump instruction: {other:?}"),
+    }
+  }
+
+  fn declare_local(&mut self, name: String) -> SlotIdx {
+    let slot = SlotIdx(self.next_slot);
+    self.next_slot += 1;
+    self.locals.insert(name, slot);
+    slot
+  }
+
+  fn field_index(&self, name: &str) -> Option<u32> {
+    let idx = self.current_class?.fields.iter().position(|f| f == name)?;
+    Some(u32::try_from(idx).unwrap())
+  }
+
+  fn emit_send(&mut self, name: &str, arg_count: u8) {
+    let method_name = self.selectors.intern(name, arg_count);
+    let cache_slot = CacheSlotIdx(*self.cache_slots);
+    *self.cache_slots += 1;
+    self.emit(Instr::Send {
+      method_name,
+      arg_count,
+      cache_slot,
+    });
+  }
+
+  /// Compiles a sequence of statements so it leaves exactly one value on
+  /// the stack: the last expression statement's value, or `Null` if the
+  /// sequence is empty or ends in a declaration.
+  pub(crate) fn compile_block(&mut self, stmts: &[Stmt]) -> Result<(), CompileError> {
+    let Some(last) = stmts.len().checked_sub(1) else {
+      self.emit(Instr::PushNull);
+      return Ok(());
+    };
+
+    for (i, stmt) in stmts.iter().enumerate() {
+      match stmt {
+        Stmt::Expr(expr) => {
+          self.compile_expr(expr)?;
+          if i != last {
+            self.emit(Instr::Pop);
+          }
+        }
+        Stmt::Item(Item::Let(l)) => {
+          self.compile_expr(&l.expr)?;
+          let slot = self.declare_local(l.name.clone());
+          self.emit(Instr::StoreLocal(slot));
+          if i == last {
+            self.emit(Instr::PushNull);
+          }
+        }
+        Stmt::Item(Item::Const(c)) => {
+          self.compile_expr(&c.expr)?;
+          let slot = self.declare_local(c.name.clone());
+          self.emit(Instr::StoreLocal(slot));
+          if i == last {
+            self.emit(Instr::PushNull);
+          }
+        }
+        other @ Stmt::Item(_) => {
+          return Err(CompileError::Unsupported(format!(
+            "statement inside a method body: {other:?}"
+          )));
+        }
+      }
+    }
+    Ok(())
+  }
+
+  /// Every case here must leave exactly one value on the stack.
+  pub(crate) fn compile_expr(&mut self, expr: &Expr) -> Result<(), CompileError> {
+    match expr {
+      Expr::Lit(lit) => self.compile_lit(&lit.value),
+      Expr::Self_ => {
+        self.emit(Instr::PushSelf);
+      }
+      Expr::Paren(paren) => self.compile_expr(&paren.expr)?,
+      Expr::Field(field) => self.compile_field_read(&field.base, &field.name)?,
+      Expr::Assign(assign) => self.compile_assign(&assign.left, &assign.right)?,
+      Expr::Call(call) => self.compile_call(&call.callee, &call.args)?,
+      Expr::Class(new_expr) => self.compile_new(&new_expr.name, &new_expr.params)?,
+      Expr::If(if_expr) => self.compile_if(
+        &if_expr.condition,
+        &if_expr.then,
+        if_expr.otherwise.as_ref(),
+      )?,
+      Expr::Return(ret) => self.compile_return(ret.value.as_deref())?,
+      Expr::Binary(bin) => self.compile_binary(&bin.left, &bin.right, &bin.op)?,
+      Expr::Unary(un) => self.compile_unary(&un.op, &un.expr)?,
+      Expr::Super_ => {
+        return Err(CompileError::Unsupported(
+          "super (no SendSuper yet)".to_string(),
+        ));
+      }
+      Expr::Array(arr) => self.compile_array(&arr.elements)?,
+      other => return Err(CompileError::Unsupported(format!("expression: {other:?}"))),
+    }
+    Ok(())
+  }
+
+  fn compile_array(&mut self, arr: &[Expr]) -> Result<(), CompileError> {
+    let class = self.classes.get("Array").expect("Array class not found").id;
+    for el in arr {
+      self.compile_expr(el)?;
+    }
+    let count = u32::try_from(arr.len())
+      .map_err(|_| CompileError::Unsupported("more than u32::MAX array elements".into()))?;
+    self.emit(Instr::NewArray(class, count));
+    Ok(())
+  }
+
+  fn compile_lit(&mut self, lit: &Literal) {
+    match lit {
+      Literal::Integer(n) => {
+        let idx = ConstIdx(u32::try_from(self.consts.len()).unwrap());
+        self.consts.push(Value::from(*n));
+        self.emit(Instr::PushConst(idx));
+      }
+      Literal::Float(n) => {
+        let idx = ConstIdx(u32::try_from(self.consts.len()).unwrap());
+        self.consts.push(Value::from(*n));
+        self.emit(Instr::PushConst(idx));
+      }
+      Literal::Boolean(b) => {
+        self.emit(if *b {
+          Instr::PushTrue
+        } else {
+          Instr::PushFalse
+        });
+      }
+      Literal::Null => {
+        self.emit(Instr::PushNull);
+      }
+      Literal::String(s) => {
+        let str_idx = self.strings.intern(s);
+        let const_idx = ConstIdx(u32::try_from(self.consts.len()).unwrap());
+        self.consts.push(Value::from(str_idx));
+        self.emit(Instr::PushConst(const_idx));
+      }
+    }
+  }
+
+  /// A bare `name` (self field/local) or `base.name` (getter send).
+  fn compile_field_read(&mut self, base: &Expr, name: &str) -> Result<(), CompileError> {
+    if matches!(base, Expr::Self_) {
+      self.compile_name_ref(name)
+    } else {
+      self.compile_expr(base)?;
+      self.emit_send(name, 0);
+      Ok(())
+    }
+  }
+
+  /// Resolves a bare name: nearest local first, then a field of the
+  /// enclosing class, then a singleton `object` of that name. No
+  /// fallback to a zero-arg self-send — Wollok lets a bare name mean
+  /// "call this getter method", but this compiler can't tell that apart
+  /// from a typo, so it errors instead of guessing.
+  fn compile_name_ref(&mut self, name: &str) -> Result<(), CompileError> {
+    if let Some(&slot) = self.locals.get(name) {
+      self.emit(Instr::LoadLocal(slot));
+    } else if let Some(idx) = self.field_index(name) {
+      self.emit(Instr::LoadField(FieldIdx(idx)));
+    } else if let Some(&slot) = self.globals.get(name) {
+      self.emit(Instr::LoadGlobal(slot));
+    } else {
+      return Err(CompileError::UndefinedName(name.to_string()));
+    }
+    Ok(())
+  }
+
+  fn compile_assign(&mut self, left: &Expr, right: &Expr) -> Result<(), CompileError> {
+    let Expr::Field(field) = left else {
+      return Err(CompileError::Unsupported(format!(
+        "assignment target: {left:?}"
+      )));
+    };
+
+    if matches!(*field.base, Expr::Self_) {
+      self.compile_expr(right)?;
+      if let Some(&slot) = self.locals.get(&field.name) {
+        self.emit(Instr::StoreLocal(slot));
+        self.emit(Instr::LoadLocal(slot));
+      } else if let Some(idx) = self.field_index(&field.name) {
+        self.emit(Instr::StoreField(FieldIdx(idx)));
+        self.emit(Instr::LoadField(FieldIdx(idx)));
+      } else {
+        return Err(CompileError::UndefinedName(field.name.clone()));
+      }
+    } else {
+      // `base.name = value` desugars to a setter send `base.name=(value)`.
+      self.compile_expr(&field.base)?;
+      self.compile_expr(right)?;
+      self.emit_send(&format!("{}=", field.name), 1);
+    }
+    Ok(())
+  }
+
+  fn compile_call(&mut self, callee: &Expr, args: &[Expr]) -> Result<(), CompileError> {
+    let Expr::Field(field) = callee else {
+      return Err(CompileError::Unsupported(format!(
+        "call target: {callee:?}"
+      )));
+    };
+
+    if matches!(*field.base, Expr::Self_) {
+      self.emit(Instr::PushSelf);
+    } else {
+      self.compile_expr(&field.base)?;
+    }
+    for arg in args {
+      self.compile_expr(arg)?;
+    }
+    let arg_count = u8::try_from(args.len())
+      .map_err(|_| CompileError::Unsupported("more than 255 args".to_string()))?;
+    self.emit_send(&field.name, arg_count);
+    Ok(())
+  }
+
+  fn compile_new(&mut self, name: &str, params: &[Expr]) -> Result<(), CompileError> {
+    let class_id = self
+      .classes
+      .get(name)
+      .ok_or_else(|| CompileError::UndefinedName(name.to_string()))?
+      .id;
+    for param in params {
+      self.compile_expr(param)?;
+    }
+    let arg_count = u8::try_from(params.len())
+      .map_err(|_| CompileError::Unsupported("more than 255 constructor args".to_string()))?;
+    self.emit(Instr::NewInstance {
+      class: class_id,
+      arg_count,
+    });
+    Ok(())
+  }
+
+  fn compile_if(
+    &mut self,
+    condition: &Expr,
+    then: &Block,
+    otherwise: Option<&Block>,
+  ) -> Result<(), CompileError> {
+    self.compile_expr(condition)?;
+    let jump_if_false = self.emit(Instr::JumpIfFalse(InstrIdx(0)));
+    self.compile_block(&then.stmts)?;
+    let jump_to_end = self.emit(Instr::Jump(InstrIdx(0)));
+
+    self.patch_to_here(jump_if_false);
+    match otherwise {
+      Some(block) => self.compile_block(&block.stmts)?,
+      None => {
+        self.emit(Instr::PushNull);
+      }
+    }
+    self.patch_to_here(jump_to_end);
+    Ok(())
+  }
+
+  fn compile_return(&mut self, value: Option<&Expr>) -> Result<(), CompileError> {
+    match value {
+      Some(expr) => self.compile_expr(expr)?,
+      None => {
+        self.emit(Instr::PushNull);
+      }
+    }
+    self.emit(Instr::Return);
+    Ok(())
+  }
+
+  fn compile_binary(
+    &mut self,
+    left: &Expr,
+    right: &Expr,
+    op: &BinaryOp,
+  ) -> Result<(), CompileError> {
+    match op {
+      BinaryOp::And => self.compile_and(left, right),
+      BinaryOp::Or => self.compile_or(left, right),
+      _ => {
+        self.compile_expr(left)?;
+        self.compile_expr(right)?;
+        self.emit_send(op.as_str(), 1);
+        Ok(())
+      }
+    }
+  }
+
+  /// Short-circuiting `&&`: both operands must be booleans (matches the
+  /// VM's `JumpIfFalse`, which panics on a non-boolean).
+  fn compile_and(&mut self, left: &Expr, right: &Expr) -> Result<(), CompileError> {
+    self.compile_expr(left)?;
+    let jump_if_false = self.emit(Instr::JumpIfFalse(InstrIdx(0)));
+    self.compile_expr(right)?;
+    let jump_to_end = self.emit(Instr::Jump(InstrIdx(0)));
+    self.patch_to_here(jump_if_false);
+    self.emit(Instr::PushFalse);
+    self.patch_to_here(jump_to_end);
+    Ok(())
+  }
+
+  fn compile_or(&mut self, left: &Expr, right: &Expr) -> Result<(), CompileError> {
+    self.compile_expr(left)?;
+    let jump_if_false = self.emit(Instr::JumpIfFalse(InstrIdx(0)));
+    self.emit(Instr::PushTrue);
+    let jump_to_end = self.emit(Instr::Jump(InstrIdx(0)));
+    self.patch_to_here(jump_if_false);
+    self.compile_expr(right)?;
+    self.patch_to_here(jump_to_end);
+    Ok(())
+  }
+
+  fn compile_unary(&mut self, op: &UnaryOp, expr: &Expr) -> Result<(), CompileError> {
+    self.compile_expr(expr)?;
+    match op {
+      UnaryOp::Not => self.emit_send("negate", 0),
+    }
+    Ok(())
+  }
+}

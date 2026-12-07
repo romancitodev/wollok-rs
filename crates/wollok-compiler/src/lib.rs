@@ -13,128 +13,41 @@
 //! arguments (still discarded — only the zero-arg field initializers run).
 //! See `docs/backlog.md` for what's next and why.
 
+mod class;
+mod error;
+mod expr;
+
 use hashbrown::HashMap;
 
 use wollok_ast::{
   ast::{Scope, Stmt},
-  expr::{Block, Expr},
-  item::{Item, ItemClass, ItemObject, Prefix},
+  item::{Item, Prefix},
 };
-use wollok_common::ast::{BinaryOp, UnaryOp};
-use wollok_lexer::{lexer::TokenStream, token::Literal};
+use wollok_lexer::lexer::TokenStream;
 use wollok_vm::{
-  bytecode::{ConstIdx, GlobalIdx, Instr, InstrIdx, SlotIdx},
-  dispatch::{CacheSlotIdx, MethodRef},
-  heap::{ClassId, FieldIdx, classes},
+  bytecode::{GlobalIdx, Instr},
+  dispatch::MethodRef,
+  heap::classes,
   method::Method,
   native::NativeTable,
   program::Program,
-  strings::StringTable,
-  value::Value,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CompileError {
-  /// An AST shape the VM has no bytecode/value representation for yet.
-  Unsupported(String),
-  UndefinedName(String),
-  DuplicateClass(String),
-  MissingNative(String),
-}
+use crate::{
+  class::{
+    ClassInfo, ClassLike, collect_classes_into, compile_ctor, compile_method, compile_property,
+    link_native,
+  },
+  expr::MethodCompiler,
+};
 
-impl std::fmt::Display for CompileError {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    match self {
-      CompileError::Unsupported(what) => write!(f, "not supported yet: {what}"),
-      CompileError::UndefinedName(name) => write!(f, "undefined name: {name}"),
-      CompileError::DuplicateClass(name) => write!(f, "duplicate class: {name}"),
-      CompileError::MissingNative(name) => write!(f, "missing native: {name}"),
-    }
-  }
-}
-
-impl std::error::Error for CompileError {}
+pub use crate::error::CompileError;
 
 pub struct Compiled {
   pub program: Program,
   /// Every top-level statement (outside a class), run in order as a
   /// zero-arg method; its result is the last expression's value.
   pub main: MethodRef,
-}
-
-struct ClassInfo {
-  id: ClassId,
-  fields: Vec<String>,
-}
-
-/// A `class` and a singleton `object` compile the same way (fields +
-/// methods, no superclass/mixin linearization yet) — this just picks
-/// which `Item` field to read.
-enum ClassLike<'a> {
-  Class(&'a ItemClass),
-  Object(&'a ItemObject),
-}
-
-impl<'a> ClassLike<'a> {
-  fn name(&self) -> &'a str {
-    match self {
-      ClassLike::Class(c) => &c.name,
-      ClassLike::Object(o) => &o.name,
-    }
-  }
-
-  fn body(&self) -> &'a [Item] {
-    match self {
-      ClassLike::Class(c) => &c.body,
-      ClassLike::Object(o) => &o.body,
-    }
-  }
-
-  fn is_object(&self) -> bool {
-    matches!(self, ClassLike::Object(_))
-  }
-}
-
-/// First pass: assigns every class/object a `ClassId` (matching the order
-/// `Program::classes.define` will later be called in — see the
-/// `debug_assert_eq!` in [`compile`]), records its field names in declaration
-/// order, and reserves a global slot for every singleton `object` — all
-/// before any method body gets compiled, so bodies can forward-reference
-/// classes/objects declared later in the file.
-fn collect_classes_into(
-  items: &[ClassLike],
-  classes: &mut HashMap<String, ClassInfo>,
-) -> Result<HashMap<String, GlobalIdx>, CompileError> {
-  let mut globals = HashMap::new();
-  for (i, item) in items.iter().enumerate() {
-    let name = item.name();
-    if classes.contains_key(name) {
-      return Err(CompileError::DuplicateClass(name.to_string()));
-    }
-    // Only taking the fields, not the methods.
-    let fields = item
-      .body()
-      .iter()
-      .filter_map(|i| match i {
-        Item::Const(c) => Some(c.name.clone()),
-        Item::Let(l) => Some(l.name.clone()),
-        Item::Property(p) => Some(p.name.clone()),
-        _ => None,
-      })
-      .collect();
-    classes.insert(
-      name.to_owned(),
-      ClassInfo {
-        id: ClassId(u32::try_from(i).unwrap()),
-        fields,
-      },
-    );
-    if item.is_object() {
-      let slot = GlobalIdx(u32::try_from(globals.len()).unwrap());
-      globals.insert(name.to_owned(), slot);
-    }
-  }
-  Ok(globals)
 }
 
 /// Compiles a parsed `Scope`, after `builtins`, into a runnable `Program`.
@@ -146,7 +59,6 @@ fn collect_classes_into(
 ///
 /// # Panics
 /// If the builtins fail to lex, or a method has more than `u32::MAX` params.
-#[allow(clippy::too_many_lines)] // one phase per section: builtins, classes, ctors, top-level
 pub fn compile(
   scope: &Scope,
   builtins: &[&str],
@@ -183,35 +95,7 @@ pub fn compile(
 
     for member in item.body() {
       if let Item::Property(prop) = member {
-        let getter = program.selectors.intern(&prop.name, 0);
-
-        let idx = info.fields.iter().position(|f| f == &prop.name).unwrap();
-        let field = FieldIdx(u32::try_from(idx).unwrap());
-
-        let getter_method = program.methods.define(Method {
-          selector: getter,
-          arity: 0,
-          extra_locals: 0,
-          code: vec![Instr::LoadField(field), Instr::Return],
-        });
-        vtable.insert(getter, getter_method);
-
-        if !prop.readonly {
-          let setter = program.selectors.intern(&format!("{}=", prop.name), 1);
-          let setter_method = program.methods.define(Method {
-            selector: setter,
-            arity: 1,
-            extra_locals: 0,
-            code: vec![
-              Instr::LoadLocal(SlotIdx(0)), // The argument
-              Instr::StoreField(field),     // Store it in the field
-              Instr::PushNull,
-              Instr::Return,
-            ],
-          });
-
-          vtable.insert(setter, setter_method);
-        }
+        compile_property(prop, info, &mut program, &mut vtable);
         continue;
       }
 
@@ -228,59 +112,25 @@ pub fn compile(
       if let Item::PrefixedMethod(prefixed) = member
         && prefixed.prefix == Prefix::Native
       {
-        let arity = u8::try_from(method_item.signature.params.len())
-          .map_err(|_| CompileError::Unsupported("more than 255 params".to_string()))?;
-        let native = natives
-          .find(item.name(), &method_item.signature.ident, arity)
-          .ok_or_else(|| {
-            CompileError::MissingNative(format!(
-              "{}.{}/{arity}",
-              item.name(),
-              method_item.signature.ident
-            ))
-          })?;
-        let selector = program
-          .selectors
-          .intern(&method_item.signature.ident, arity);
-        vtable.insert(selector, MethodRef::Native(native));
-        if natives.is_variadic(native) {
-          variadics.push((info.id, method_item.signature.ident.clone(), native));
-        }
+        link_native(
+          item.name(),
+          info.id,
+          method_item,
+          natives,
+          &mut program,
+          &mut vtable,
+          &mut variadics,
+        )?;
         continue;
       }
-      // Abstract/native methods have no body; nothing to run (yet).
-      let Some(body) = &method_item.body else {
-        continue;
-      };
-      let arity = u8::try_from(method_item.signature.params.len())
-        .map_err(|_| CompileError::Unsupported("more than 255 params".to_string()))?;
-
-      let mut mc = MethodCompiler::new(
-        &mut program,
+      compile_method(
+        method_item,
+        info,
         &classes,
         &globals,
-        Some(info),
-        u32::from(arity),
-      );
-      for (i, param) in method_item.signature.params.iter().enumerate() {
-        mc.locals
-          .insert(param.name.clone(), SlotIdx(u32::try_from(i).unwrap()));
-      }
-      mc.compile_block(&body.stmts)?;
-      mc.emit(Instr::Return);
-      let extra_locals = mc.next_slot - u32::from(arity);
-      let code = mc.code;
-
-      let selector = program
-        .selectors
-        .intern(&method_item.signature.ident, arity);
-      let method_ref = program.methods.define(Method {
-        selector,
-        arity,
-        extra_locals,
-        code,
-      });
-      vtable.insert(selector, method_ref);
+        &mut program,
+        &mut vtable,
+      )?;
     }
 
     let ctor = compile_ctor(item, info, &classes, &globals, &mut program)?;
@@ -303,17 +153,38 @@ pub fn compile(
     }
   }
 
+  let main = compile_main(&scope, &class_like_items, &classes, &globals, &mut program)?;
+
+  for (class, name, idx) in &variadics {
+    for (selector, _) in program.selectors.named(name) {
+      program
+        .classes
+        .insert(*class, selector, MethodRef::Native(*idx));
+    }
+  }
+
+  Ok(Compiled { program, main })
+}
+
+/// Instantiates every singleton, then runs the top-level statements.
+fn compile_main(
+  scope: &[Stmt],
+  class_like_items: &[ClassLike],
+  classes: &HashMap<String, ClassInfo>,
+  globals: &HashMap<String, GlobalIdx>,
+  program: &mut Program,
+) -> Result<MethodRef, CompileError> {
   let top_level: Vec<Stmt> = scope
     .iter()
     .filter(|stmt| !matches!(stmt, Stmt::Item(Item::Class(_) | Item::Object(_))))
     .cloned()
     .collect();
 
-  let mut mc = MethodCompiler::new(&mut program, &classes, &globals, None, 0);
+  let mut mc = MethodCompiler::new(program, classes, globals, None, 0);
 
   // Singletons are instantiated once, before any user code runs, and
   // bound to their reserved global slot — in file order.
-  for item in &class_like_items {
+  for item in class_like_items {
     if !item.is_object() {
       continue;
     }
@@ -332,445 +203,12 @@ pub fn compile(
   let code = mc.code;
 
   let main_selector = program.selectors.intern("main", 0);
-  let main = program.methods.define(Method {
+  Ok(program.methods.define(Method {
     selector: main_selector,
     arity: 0,
     extra_locals,
     code,
-  });
-
-  for (class, name, idx) in &variadics {
-    for (selector, _) in program.selectors.named(name) {
-      program
-        .classes
-        .insert(*class, selector, MethodRef::Native(*idx));
-    }
-  }
-
-  Ok(Compiled { program, main })
-}
-
-/// Compiles a class/object's field initializers into a zero-arg
-/// constructor method, run by `NewInstance` on the freshly allocated
-/// instance (`self` = the new object) before it's returned. `None` when
-/// there are no fields to initialize.
-fn compile_ctor(
-  item: &ClassLike,
-  info: &ClassInfo,
-  classes: &HashMap<String, ClassInfo>,
-  globals: &HashMap<String, GlobalIdx>,
-  program: &mut Program,
-) -> Result<Option<MethodRef>, CompileError> {
-  if info.fields.is_empty() {
-    return Ok(None);
-  }
-
-  let mut mc = MethodCompiler::new(program, classes, globals, Some(info), 0);
-
-  let mut field_idx = 0u32;
-  for member in item.body() {
-    let init_expr = match member {
-      Item::Const(c) => &c.expr,
-      Item::Let(l) => &l.expr,
-      Item::Property(p) => &p.expr,
-      _ => continue,
-    };
-    mc.compile_expr(init_expr)?;
-    mc.emit(Instr::StoreField(FieldIdx(field_idx)));
-    field_idx += 1;
-  }
-  mc.emit(Instr::PushNull);
-  mc.emit(Instr::Return);
-  let extra_locals = mc.next_slot;
-  let code = mc.code;
-
-  // Bracketed, arity-0 synthetic name: no user selector can ever collide
-  // with it (Wollok identifiers don't contain `<`/`:`/`>`).
-  let selector = program
-    .selectors
-    .intern(&format!("<init:{}>", item.name()), 0);
-  Ok(Some(program.methods.define(Method {
-    selector,
-    arity: 0,
-    extra_locals,
-    code,
-  })))
-}
-
-/// Compiles one method (or the synthetic top-level `main`) body into flat
-/// bytecode. Locals are a single flat namespace per method (no per-block
-/// shadowing) — matches what a stack of slots buys you without a real
-/// scope stack, and nothing in this compiler's scope needs shadowing yet.
-struct MethodCompiler<'a> {
-  selectors: &'a mut wollok_vm::selector::SelectorTable,
-  consts: &'a mut Vec<Value>,
-  strings: &'a mut StringTable,
-  cache_slots: &'a mut u32,
-  classes: &'a HashMap<String, ClassInfo>,
-  /// Singleton `object`s, reachable by name from anywhere, not just the
-  /// enclosing class/method.
-  globals: &'a HashMap<String, GlobalIdx>,
-  current_class: Option<&'a ClassInfo>,
-  locals: HashMap<String, SlotIdx>,
-  next_slot: u32,
-  code: Vec<Instr>,
-}
-
-impl<'n> MethodCompiler<'n> {
-  pub fn new(
-    program: &'n mut Program,
-    classes: &'n HashMap<String, ClassInfo>,
-    globals: &'n HashMap<String, GlobalIdx>,
-    current_class: Option<&'n ClassInfo>,
-    next_slot: u32,
-  ) -> Self {
-    Self {
-      selectors: &mut program.selectors,
-      consts: &mut program.consts,
-      strings: &mut program.strings,
-      cache_slots: &mut program.cache_slots,
-      classes,
-      globals,
-      current_class,
-      locals: HashMap::default(),
-      next_slot,
-      code: Vec::default(),
-    }
-  }
-}
-
-impl MethodCompiler<'_> {
-  fn emit(&mut self, instr: Instr) -> usize {
-    self.code.push(instr);
-    self.code.len() - 1
-  }
-
-  /// Patches a previously emitted `Jump`/`JumpIfFalse` at `idx` to land
-  /// on the next instruction that gets emitted.
-  fn patch_to_here(&mut self, idx: usize) {
-    let target = InstrIdx(u32::try_from(self.code.len()).unwrap());
-    match &mut self.code[idx] {
-      Instr::Jump(t) | Instr::JumpIfFalse(t) => *t = target,
-      other => unreachable!("patch_to_here on a non-jump instruction: {other:?}"),
-    }
-  }
-
-  fn declare_local(&mut self, name: String) -> SlotIdx {
-    let slot = SlotIdx(self.next_slot);
-    self.next_slot += 1;
-    self.locals.insert(name, slot);
-    slot
-  }
-
-  fn field_index(&self, name: &str) -> Option<u32> {
-    let idx = self.current_class?.fields.iter().position(|f| f == name)?;
-    Some(u32::try_from(idx).unwrap())
-  }
-
-  fn emit_send(&mut self, name: &str, arg_count: u8) {
-    let method_name = self.selectors.intern(name, arg_count);
-    let cache_slot = CacheSlotIdx(*self.cache_slots);
-    *self.cache_slots += 1;
-    self.emit(Instr::Send {
-      method_name,
-      arg_count,
-      cache_slot,
-    });
-  }
-
-  /// Compiles a sequence of statements so it leaves exactly one value on
-  /// the stack: the last expression statement's value, or `Null` if the
-  /// sequence is empty or ends in a declaration.
-  fn compile_block(&mut self, stmts: &[Stmt]) -> Result<(), CompileError> {
-    let Some(last) = stmts.len().checked_sub(1) else {
-      self.emit(Instr::PushNull);
-      return Ok(());
-    };
-
-    for (i, stmt) in stmts.iter().enumerate() {
-      match stmt {
-        Stmt::Expr(expr) => {
-          self.compile_expr(expr)?;
-          if i != last {
-            self.emit(Instr::Pop);
-          }
-        }
-        Stmt::Item(Item::Let(l)) => {
-          self.compile_expr(&l.expr)?;
-          let slot = self.declare_local(l.name.clone());
-          self.emit(Instr::StoreLocal(slot));
-          if i == last {
-            self.emit(Instr::PushNull);
-          }
-        }
-        Stmt::Item(Item::Const(c)) => {
-          self.compile_expr(&c.expr)?;
-          let slot = self.declare_local(c.name.clone());
-          self.emit(Instr::StoreLocal(slot));
-          if i == last {
-            self.emit(Instr::PushNull);
-          }
-        }
-        other @ Stmt::Item(_) => {
-          return Err(CompileError::Unsupported(format!(
-            "statement inside a method body: {other:?}"
-          )));
-        }
-      }
-    }
-    Ok(())
-  }
-
-  /// Every case here must leave exactly one value on the stack.
-  fn compile_expr(&mut self, expr: &Expr) -> Result<(), CompileError> {
-    match expr {
-      Expr::Lit(lit) => self.compile_lit(&lit.value),
-      Expr::Self_ => {
-        self.emit(Instr::PushSelf);
-      }
-      Expr::Paren(paren) => self.compile_expr(&paren.expr)?,
-      Expr::Field(field) => self.compile_field_read(&field.base, &field.name)?,
-      Expr::Assign(assign) => self.compile_assign(&assign.left, &assign.right)?,
-      Expr::Call(call) => self.compile_call(&call.callee, &call.args)?,
-      Expr::Class(new_expr) => self.compile_new(&new_expr.name, &new_expr.params)?,
-      Expr::If(if_expr) => self.compile_if(
-        &if_expr.condition,
-        &if_expr.then,
-        if_expr.otherwise.as_ref(),
-      )?,
-      Expr::Return(ret) => self.compile_return(ret.value.as_deref())?,
-      Expr::Binary(bin) => self.compile_binary(&bin.left, &bin.right, &bin.op)?,
-      Expr::Unary(un) => self.compile_unary(&un.op, &un.expr)?,
-      Expr::Super_ => {
-        return Err(CompileError::Unsupported(
-          "super (no SendSuper yet)".to_string(),
-        ));
-      }
-      Expr::Array(arr) => self.compile_array(&arr.elements)?,
-      other => return Err(CompileError::Unsupported(format!("expression: {other:?}"))),
-    }
-    Ok(())
-  }
-
-  fn compile_array(&mut self, arr: &[Expr]) -> Result<(), CompileError> {
-    let class = self.classes.get("Array").expect("Array class not found").id;
-    for el in arr {
-      self.compile_expr(el)?;
-    }
-    let count = u32::try_from(arr.len())
-      .map_err(|_| CompileError::Unsupported("more than u32::MAX array elements".into()))?;
-    self.emit(Instr::NewArray(class, count));
-    Ok(())
-  }
-
-  fn compile_lit(&mut self, lit: &Literal) {
-    match lit {
-      Literal::Integer(n) => {
-        let idx = ConstIdx(u32::try_from(self.consts.len()).unwrap());
-        self.consts.push(Value::from(*n));
-        self.emit(Instr::PushConst(idx));
-      }
-      Literal::Float(n) => {
-        let idx = ConstIdx(u32::try_from(self.consts.len()).unwrap());
-        self.consts.push(Value::from(*n));
-        self.emit(Instr::PushConst(idx));
-      }
-      Literal::Boolean(b) => {
-        self.emit(if *b {
-          Instr::PushTrue
-        } else {
-          Instr::PushFalse
-        });
-      }
-      Literal::Null => {
-        self.emit(Instr::PushNull);
-      }
-      Literal::String(s) => {
-        let str_idx = self.strings.intern(s);
-        let const_idx = ConstIdx(u32::try_from(self.consts.len()).unwrap());
-        self.consts.push(Value::from(str_idx));
-        self.emit(Instr::PushConst(const_idx));
-      }
-    }
-  }
-
-  /// A bare `name` (self field/local) or `base.name` (getter send).
-  fn compile_field_read(&mut self, base: &Expr, name: &str) -> Result<(), CompileError> {
-    if matches!(base, Expr::Self_) {
-      self.compile_name_ref(name)
-    } else {
-      self.compile_expr(base)?;
-      self.emit_send(name, 0);
-      Ok(())
-    }
-  }
-
-  /// Resolves a bare name: nearest local first, then a field of the
-  /// enclosing class, then a singleton `object` of that name. No
-  /// fallback to a zero-arg self-send — Wollok lets a bare name mean
-  /// "call this getter method", but this compiler can't tell that apart
-  /// from a typo, so it errors instead of guessing.
-  fn compile_name_ref(&mut self, name: &str) -> Result<(), CompileError> {
-    if let Some(&slot) = self.locals.get(name) {
-      self.emit(Instr::LoadLocal(slot));
-    } else if let Some(idx) = self.field_index(name) {
-      self.emit(Instr::LoadField(FieldIdx(idx)));
-    } else if let Some(&slot) = self.globals.get(name) {
-      self.emit(Instr::LoadGlobal(slot));
-    } else {
-      return Err(CompileError::UndefinedName(name.to_string()));
-    }
-    Ok(())
-  }
-
-  fn compile_assign(&mut self, left: &Expr, right: &Expr) -> Result<(), CompileError> {
-    let Expr::Field(field) = left else {
-      return Err(CompileError::Unsupported(format!(
-        "assignment target: {left:?}"
-      )));
-    };
-
-    if matches!(*field.base, Expr::Self_) {
-      self.compile_expr(right)?;
-      if let Some(&slot) = self.locals.get(&field.name) {
-        self.emit(Instr::StoreLocal(slot));
-        self.emit(Instr::LoadLocal(slot));
-      } else if let Some(idx) = self.field_index(&field.name) {
-        self.emit(Instr::StoreField(FieldIdx(idx)));
-        self.emit(Instr::LoadField(FieldIdx(idx)));
-      } else {
-        return Err(CompileError::UndefinedName(field.name.clone()));
-      }
-    } else {
-      // `base.name = value` desugars to a setter send `base.name=(value)`.
-      self.compile_expr(&field.base)?;
-      self.compile_expr(right)?;
-      self.emit_send(&format!("{}=", field.name), 1);
-    }
-    Ok(())
-  }
-
-  fn compile_call(&mut self, callee: &Expr, args: &[Expr]) -> Result<(), CompileError> {
-    let Expr::Field(field) = callee else {
-      return Err(CompileError::Unsupported(format!(
-        "call target: {callee:?}"
-      )));
-    };
-
-    if matches!(*field.base, Expr::Self_) {
-      self.emit(Instr::PushSelf);
-    } else {
-      self.compile_expr(&field.base)?;
-    }
-    for arg in args {
-      self.compile_expr(arg)?;
-    }
-    let arg_count = u8::try_from(args.len())
-      .map_err(|_| CompileError::Unsupported("more than 255 args".to_string()))?;
-    self.emit_send(&field.name, arg_count);
-    Ok(())
-  }
-
-  fn compile_new(&mut self, name: &str, params: &[Expr]) -> Result<(), CompileError> {
-    let class_id = self
-      .classes
-      .get(name)
-      .ok_or_else(|| CompileError::UndefinedName(name.to_string()))?
-      .id;
-    for param in params {
-      self.compile_expr(param)?;
-    }
-    let arg_count = u8::try_from(params.len())
-      .map_err(|_| CompileError::Unsupported("more than 255 constructor args".to_string()))?;
-    self.emit(Instr::NewInstance {
-      class: class_id,
-      arg_count,
-    });
-    Ok(())
-  }
-
-  fn compile_if(
-    &mut self,
-    condition: &Expr,
-    then: &Block,
-    otherwise: Option<&Block>,
-  ) -> Result<(), CompileError> {
-    self.compile_expr(condition)?;
-    let jump_if_false = self.emit(Instr::JumpIfFalse(InstrIdx(0)));
-    self.compile_block(&then.stmts)?;
-    let jump_to_end = self.emit(Instr::Jump(InstrIdx(0)));
-
-    self.patch_to_here(jump_if_false);
-    match otherwise {
-      Some(block) => self.compile_block(&block.stmts)?,
-      None => {
-        self.emit(Instr::PushNull);
-      }
-    }
-    self.patch_to_here(jump_to_end);
-    Ok(())
-  }
-
-  fn compile_return(&mut self, value: Option<&Expr>) -> Result<(), CompileError> {
-    match value {
-      Some(expr) => self.compile_expr(expr)?,
-      None => {
-        self.emit(Instr::PushNull);
-      }
-    }
-    self.emit(Instr::Return);
-    Ok(())
-  }
-
-  fn compile_binary(
-    &mut self,
-    left: &Expr,
-    right: &Expr,
-    op: &BinaryOp,
-  ) -> Result<(), CompileError> {
-    match op {
-      BinaryOp::And => self.compile_and(left, right),
-      BinaryOp::Or => self.compile_or(left, right),
-      _ => {
-        self.compile_expr(left)?;
-        self.compile_expr(right)?;
-        self.emit_send(op.as_str(), 1);
-        Ok(())
-      }
-    }
-  }
-
-  /// Short-circuiting `&&`: both operands must be booleans (matches the
-  /// VM's `JumpIfFalse`, which panics on a non-boolean).
-  fn compile_and(&mut self, left: &Expr, right: &Expr) -> Result<(), CompileError> {
-    self.compile_expr(left)?;
-    let jump_if_false = self.emit(Instr::JumpIfFalse(InstrIdx(0)));
-    self.compile_expr(right)?;
-    let jump_to_end = self.emit(Instr::Jump(InstrIdx(0)));
-    self.patch_to_here(jump_if_false);
-    self.emit(Instr::PushFalse);
-    self.patch_to_here(jump_to_end);
-    Ok(())
-  }
-
-  fn compile_or(&mut self, left: &Expr, right: &Expr) -> Result<(), CompileError> {
-    self.compile_expr(left)?;
-    let jump_if_false = self.emit(Instr::JumpIfFalse(InstrIdx(0)));
-    self.emit(Instr::PushTrue);
-    let jump_to_end = self.emit(Instr::Jump(InstrIdx(0)));
-    self.patch_to_here(jump_if_false);
-    self.compile_expr(right)?;
-    self.patch_to_here(jump_to_end);
-    Ok(())
-  }
-
-  fn compile_unary(&mut self, op: &UnaryOp, expr: &Expr) -> Result<(), CompileError> {
-    self.compile_expr(expr)?;
-    match op {
-      UnaryOp::Not => self.emit_send("negate", 0),
-    }
-    Ok(())
-  }
+  }))
 }
 
 #[cfg(test)]
@@ -778,6 +216,7 @@ mod tests {
   use super::*;
   use wollok_ast::ast::Scope;
   use wollok_lexer::lexer::TokenStream;
+  use wollok_vm::value::Value;
   use wollok_vm::vm::Vm;
 
   fn compile_source(src: &str) -> (Compiled, Vm) {

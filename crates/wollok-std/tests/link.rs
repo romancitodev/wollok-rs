@@ -57,7 +57,7 @@ console.println()"#;
   let program = wollok_compiler::compile(&scope, &[wollok_std::CORE], &vm.natives)
     .expect("compile")
     .program;
-  let console = (0..)
+  let console = (0..u32::MAX)
     .map(ClassId)
     .find(|id| program.classes.name_of(*id) == "console")
     .unwrap();
