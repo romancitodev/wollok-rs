@@ -21,7 +21,7 @@ pub fn install(vm: &mut Vm) {
   numbers::Number::install(&mut vm.natives);
   booleans::Boolean::install(&mut vm.natives);
   strings::Str::install(&mut vm.natives);
-  objects::install(&mut vm.natives);
-  arrays::install(vm);
+  objects::Object::install(&mut vm.natives);
+  arrays::Array::install(&mut vm.natives);
   console::Console::install(&mut vm.natives);
 }
