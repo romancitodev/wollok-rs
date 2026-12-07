@@ -2,7 +2,6 @@
 //! (see `wollok-compiler`), so they never reach here.
 
 use wollok_vm::program::Program;
-use wollok_vm::value::Value;
 use wollok_vm::vm::Vm;
 
 pub struct Boolean;
@@ -10,21 +9,13 @@ pub struct Boolean;
 #[wollok::class("Boolean")]
 impl Boolean {
   #[method]
-  fn to_string(vm: &mut Vm, _program: &Program, this: Value) -> Value {
-    let s = this
-      .as_bool()
-      .expect("registered only for Value::Bool receivers")
-      .to_string();
-    Value::from(vm.strings.intern(&s))
+  fn to_string(_: &mut Vm, _program: &Program, this: bool) -> String {
+    this.to_string()
   }
 
   #[method]
-  fn negate(_vm: &mut Vm, _program: &Program, this: Value) -> Value {
-    Value::from(
-      !this
-        .as_bool()
-        .expect("registered only for Value::Bool receivers"),
-    )
+  fn negate(_vm: &mut Vm, _program: &Program, this: bool) -> bool {
+    !this
   }
 }
 
@@ -32,6 +23,7 @@ impl Boolean {
 mod tests {
   use super::*;
   use wollok_vm::native::NativeTable;
+  use wollok_vm::value::Value;
 
   #[test]
   fn negate_flips_the_receiver() {
