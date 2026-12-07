@@ -8,7 +8,7 @@ use tracing::{debug, trace};
 use wollok_common::ast::{BinaryOp, UnaryOp};
 use wollok_lexer::{
   macros::{T, kw},
-  token::Token,
+  token::{Literal, Token},
 };
 
 use crate::{
@@ -50,6 +50,27 @@ impl Ast<'_> {
   }
 
   pub(crate) fn parse_unary_expr(&mut self) -> Expr {
+    if self.consume(&T!(Minus)) {
+      return match self.parse_unary_expr() {
+        Expr::Lit(ExprLit {
+          value: Literal::Integer(n),
+        }) => Expr::Lit(ExprLit {
+          value: Literal::Integer(-n),
+        }),
+        Expr::Lit(ExprLit {
+          value: Literal::Float(f),
+        }) => Expr::Lit(ExprLit {
+          value: Literal::Float(-f),
+        }),
+        expr => Expr::Binary(ExprBinary {
+          left: Box::new(Expr::Lit(ExprLit {
+            value: Literal::Integer(0),
+          })),
+          right: Box::new(expr),
+          op: BinaryOp::Minus,
+        }),
+      };
+    }
     if self.consume(&T!(Bang)) {
       return Expr::Unary(ExprUnary {
         op: UnaryOp::Not,

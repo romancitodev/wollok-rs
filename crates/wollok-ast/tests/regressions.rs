@@ -60,3 +60,15 @@ fn closure_with_multi_statement_block_body() {
         }",
   );
 }
+
+#[test]
+fn parse_indent_and_operations() {
+  assert_eq!(parse("a - 1"), parse("a-1"));
+}
+
+#[test]
+fn negative_literals_still_parse() {
+  parse("foo.bar(-5)");
+  parse("-2.5");
+  assert_eq!(parse("a - -1"), parse("a-(-1)"));
+}
