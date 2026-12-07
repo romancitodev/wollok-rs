@@ -10,6 +10,24 @@ impl core::fmt::Display for ObjRef {
   }
 }
 
+pub mod classes {
+  use super::ClassId;
+
+  pub const OBJECT: ClassId = ClassId(0);
+  pub const NUMBER: ClassId = ClassId(1);
+  pub const BOOLEAN: ClassId = ClassId(2);
+  pub const STRING: ClassId = ClassId(3);
+  pub const ARRAY: ClassId = ClassId(4);
+
+  pub const ALL: [(ClassId, &str); 5] = [
+    (OBJECT, "Object"),
+    (NUMBER, "Number"),
+    (BOOLEAN, "Boolean"),
+    (STRING, "String"),
+    (ARRAY, "Array"),
+  ];
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ClassId(pub u32);
 

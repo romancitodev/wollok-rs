@@ -1431,6 +1431,7 @@ version = "0.1.0"
 dependencies = [
  "hashbrown",
  "wollok-ast",
+ "wollok-compiler",
  "wollok-lexer",
  "wollok-vm",
 ]

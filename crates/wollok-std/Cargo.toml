@@ -10,3 +10,4 @@ hashbrown.workspace = true
 [dev-dependencies]
 wollok-ast.path = "../wollok-ast"
 wollok-lexer.path = "../wollok-lexer"
+wollok-compiler.path = "../wollok-compiler"

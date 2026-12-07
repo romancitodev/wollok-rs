@@ -56,6 +56,11 @@ impl Scope {
     );
     Ok(result)
   }
+
+  /// debug helper: creates an empty AST scope
+  pub fn empty() -> Self {
+    Self(Vec::new())
+  }
 }
 
 impl Ast<'_> {

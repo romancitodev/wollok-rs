@@ -25,7 +25,7 @@ use wollok_lexer::{lexer::TokenStream, token::Literal};
 use wollok_vm::{
   bytecode::{ConstIdx, GlobalIdx, Instr, InstrIdx, SlotIdx},
   dispatch::{CacheSlotIdx, MethodRef},
-  heap::{ClassId, FieldIdx},
+  heap::{ClassId, FieldIdx, classes},
   method::Method,
   program::Program,
   strings::StringTable,
@@ -147,6 +147,7 @@ fn collect_classes_into(
 pub fn compile(scope: &Scope, builtins: &[&str]) -> Result<Compiled, CompileError> {
   // Builtins (console, ...) compile like ordinary user source, just
   // parsed first so their objects come before the user's own.
+
   let builtins_src = builtins.join("\n");
   let builtins_scope = Scope::from_tokens("<builtins>", TokenStream::new(&builtins_src))
     .expect("lexical error in builtins");
@@ -268,6 +269,12 @@ pub fn compile(scope: &Scope, builtins: &[&str]) -> Result<Compiled, CompileErro
       class_id, info.id,
       "classes/objects must be compiled in the same order collect_classes_into assigned ids in"
     );
+  }
+
+  if !builtins.is_empty() {
+    for (id, name) in classes::ALL {
+      assert_eq!(program.classes.name_of(id), name, "core.wlk order changed");
+    }
   }
 
   let top_level: Vec<Stmt> = scope

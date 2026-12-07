@@ -47,3 +47,9 @@ fn every_native_in_core_is_registered() {
   }
   assert!(missing.is_empty(), "sin implementación: {missing:?}");
 }
+
+#[test]
+fn core_classes_get_their_fixed_ids() {
+  let scope = Scope::empty();
+  wollok_compiler::compile(&scope, &[wollok_std::CORE]).expect("compile");
+}
