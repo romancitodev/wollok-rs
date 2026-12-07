@@ -203,12 +203,11 @@ fn compile_main(
   let code = mc.code;
 
   let main_selector = program.selectors.intern("main", 0);
-  Ok(program.methods.define(Method {
-    selector: main_selector,
-    arity: 0,
-    extra_locals,
-    code,
-  }))
+  Ok(
+    program
+      .methods
+      .define(Method::new(main_selector, 0, extra_locals, code)),
+  )
 }
 
 #[cfg(test)]
