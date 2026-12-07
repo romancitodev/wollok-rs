@@ -171,6 +171,7 @@ pub fn compile(
 
   let mut program = Program::default();
   let mut classes = HashMap::new();
+  let mut variadics = Vec::new();
 
   let globals = collect_classes_into(&class_like_items, &mut classes)?;
 
@@ -242,6 +243,9 @@ pub fn compile(
           .selectors
           .intern(&method_item.signature.ident, arity);
         vtable.insert(selector, MethodRef::Native(native));
+        if natives.is_variadic(native) {
+          variadics.push((info.id, method_item.signature.ident.clone(), native));
+        }
         continue;
       }
       // Abstract/native methods have no body; nothing to run (yet).
@@ -350,6 +354,14 @@ pub fn compile(
     extra_locals,
     code,
   });
+
+  for (class, name, idx) in &variadics {
+    for (selector, _) in program.selectors.named(name) {
+      program
+        .classes
+        .insert(*class, selector, MethodRef::Native(*idx));
+    }
+  }
 
   Ok(Compiled { program, main })
 }

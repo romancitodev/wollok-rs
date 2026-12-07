@@ -19,7 +19,7 @@ pub struct ClassDef {
 #[derive(Debug, Clone)]
 pub struct VTable {
   slots: HashMap<MethodNameIdx, MethodSlot>,
-  entries: Box<[MethodRef]>,
+  entries: Vec<MethodRef>,
 }
 
 #[derive(Debug, Default)]
@@ -49,10 +49,7 @@ impl ClassTable {
       entries.push(method);
     }
 
-    let vtable = VTable {
-      slots,
-      entries: entries.into_boxed_slice(),
-    };
+    let vtable = VTable { slots, entries };
 
     self.classes.push(ClassDef {
       name: name.into(),
@@ -61,6 +58,24 @@ impl ClassTable {
       vtable,
     });
     ClassId(u32::try_from(idx).expect("more than u32::MAX classes"))
+  }
+
+  /// Inserts a method into the class's vtable, or updates an existing slot.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the number of entries exceeds `u32::MAX`.
+  pub fn insert(&mut self, class: ClassId, selector: MethodNameIdx, method: MethodRef) {
+    let vtable = &mut self.classes[class.0 as usize].vtable;
+    if let Some(slot) = vtable.slots.get_mut(&selector) {
+      vtable.entries[slot.0 as usize] = method;
+    } else {
+      let slot = MethodSlot(
+        u32::try_from(vtable.entries.len()).expect("more than u32::MAX methods in a class"),
+      );
+      vtable.slots.insert(selector, slot);
+      vtable.entries.push(method);
+    }
   }
 
   #[must_use]

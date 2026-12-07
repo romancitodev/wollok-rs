@@ -27,6 +27,18 @@ impl SelectorTable {
     id
   }
 
+  /// # Panics
+  ///
+  /// Panics if the number of entries exceeds `u32::MAX`.
+  pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (MethodNameIdx, u8)> + 'a {
+    self
+      .entries
+      .iter()
+      .enumerate()
+      .filter(move |(_, (n, _))| n == name)
+      .map(|(i, (_, arity))| (MethodNameIdx(u32::try_from(i).unwrap()), *arity))
+  }
+
   /// Read-only counterpart to `intern`: finds an id without creating one.
   /// Used by code that only has a `&Program` (immutable at runtime — see
   /// `docs/vm-design.md`), like `Vm::send`, to resolve a selector it

@@ -91,6 +91,11 @@ impl NativeTable {
   }
 
   #[must_use]
+  pub fn is_variadic(&self, idx: u32) -> bool {
+    self.entries[idx as usize].arity == Arity::Any
+  }
+
+  #[must_use]
   pub fn lookup(&self, class: &str, selector: &str, arity: u8) -> Option<NativeFn> {
     self.find(class, selector, arity).map(|idx| self.get(idx))
   }
