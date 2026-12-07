@@ -24,6 +24,8 @@ pub struct PeekedToken<'a, 's> {
 }
 
 impl<'i> Ast<'i> {
+  /// # Errors
+  /// If the lexer rejects the input.
   pub fn new(base: &'i str, tokens: TokenStream<'i>) -> Result<Self, LexerErr<'i>> {
     Ok(Ast {
       base,
@@ -354,7 +356,7 @@ mod tests {
     });
 
     assert_eq!(value, Some(42));
-    assert!(ast.remaining().is_empty());
+    assert_eq!(ast.remaining().len(), 0);
   }
 
   #[test]

@@ -47,6 +47,8 @@ impl Display for Stmt {
 }
 
 impl Scope {
+  /// # Errors
+  /// If the lexer rejects the input.
   pub fn from_tokens<'t>(base: &'t str, tokens: TokenStream<'t>) -> Result<Self, LexerErr<'t>> {
     info!("Starting AST parsing from tokens for base: {}", base);
     let result = Ast::new(base, tokens)?.parse_scope();
@@ -58,6 +60,7 @@ impl Scope {
   }
 
   /// debug helper: creates an empty AST scope
+  #[must_use]
   pub fn empty() -> Self {
     Self(Vec::new())
   }
