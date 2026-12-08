@@ -8,8 +8,6 @@ pub mod console;
 pub mod numbers;
 pub mod objects;
 pub mod strings;
-#[cfg(test)]
-pub mod testing;
 mod util;
 
 pub const CORE: &str = include_str!("./core.wlk");

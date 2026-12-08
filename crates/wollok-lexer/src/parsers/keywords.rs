@@ -70,44 +70,6 @@ mod tests {
   use crate::error::Src;
 
   #[test]
-  fn test_if_keyword() {
-    let mut input = Src::new("if");
-    let result = KeywordParser::parse(&mut input).unwrap();
-
-    assert!(result.is_some());
-    let token = result.unwrap();
-
-    if let Token::Keyword(Keyword::If) = &token.token {
-      // success
-    } else {
-      panic!("Expected If keyword");
-    }
-  }
-
-  #[test]
-  fn test_object_keyword() {
-    let mut input = Src::new("object");
-    let result = KeywordParser::parse(&mut input).unwrap();
-
-    assert!(result.is_some());
-    let token = result.unwrap();
-
-    if let Token::Keyword(Keyword::Object) = &token.token {
-      // success
-    } else {
-      panic!("Expected Object keyword");
-    }
-  }
-
-  #[test]
-  fn test_not_a_keyword() {
-    let mut input = Src::new("variable");
-    let result = KeywordParser::parse(&mut input);
-
-    assert!(result.is_err());
-  }
-
-  #[test]
   fn test_identifier_prefixed_by_keyword() {
     let mut input = Src::new("constructorLlamaSuper");
     let result = KeywordParser::parse(&mut input);

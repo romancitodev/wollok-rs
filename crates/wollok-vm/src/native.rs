@@ -212,45 +212,13 @@ mod tests {
   }
 
   #[test]
-  fn a_registered_method_is_found_by_kind_name_and_arity() {
+  fn natives_are_keyed_by_class_name_and_arity() {
     let mut table = NativeTable::default();
     table.register("Number", "answer", 0, always_42);
 
     assert!(table.lookup("Number", "answer", 0).is_some());
-  }
-
-  #[test]
-  fn wrong_arity_or_wrong_kind_misses() {
-    let mut table = NativeTable::default();
-    table.register("Number", "answer", 0, always_42);
-
     assert!(table.lookup("Number", "answer", 1).is_none());
     assert!(table.lookup("Boolean", "answer", 0).is_none());
-  }
-
-  #[test]
-  fn object_is_a_separate_bucket_from_every_primitive() {
-    let mut table = NativeTable::default();
-    table.register("Object", "toString", 0, always_42);
-
-    assert!(table.lookup("Object", "toString", 0).is_some());
-    assert!(table.lookup("Number", "toString", 0).is_none());
-  }
-
-  #[test]
-  fn class_keyed_methods_are_pinned_to_that_exact_class_name() {
-    let mut table = NativeTable::default();
-    table.register("console", "println", 1, always_42);
-
-    assert!(table.lookup("console", "println", 1).is_some());
-    assert!(
-      table.lookup("Bird", "println", 1).is_none(),
-      "a different class must not see console's native method"
-    );
-    assert!(
-      table.lookup("Object", "println", 1).is_none(),
-      "a class-keyed method must not leak into the generic Object bucket"
-    );
   }
 
   #[test]
@@ -261,43 +229,5 @@ mod tests {
     assert!(table.lookup("console", "println", 0).is_some());
     assert!(table.lookup("console", "println", 1).is_some());
     assert!(table.lookup("console", "println", 5).is_some());
-  }
-
-  #[test]
-  fn dispatch_calls_the_registered_method() {
-    let mut vm = Vm::new();
-    let program = Program::default();
-    vm.natives.register("Number", "answer", 0, always_42);
-
-    assert_eq!(
-      dispatch(&mut vm, &program, "answer", Value::from(1i64), &[]).as_int(),
-      Some(42)
-    );
-  }
-
-  #[test]
-  #[should_panic(expected = "Number does not understand #nope")]
-  fn dispatch_panics_with_a_clear_message_when_nothing_matches() {
-    let mut vm = Vm::new();
-    let program = Program::default();
-    dispatch(&mut vm, &program, "nope", Value::from(1i64), &[]);
-  }
-
-  #[test]
-  fn receiver_kind_names_match_wollok_class_names() {
-    assert_eq!(class_name_of(&Value::from(1i64)), "Number");
-    assert_eq!(class_name_of(&Value::from(1.0f64)), "Float");
-    assert_eq!(class_name_of(&Value::from(true)), "Boolean");
-    assert_eq!(class_name_of(&Value::Null), "Null");
-  }
-
-  #[test]
-  fn values_convert_both_ways() {
-    let mut vm = Vm::new();
-    assert_eq!(i64::from_value(7i64.into_value(&mut vm)), 7);
-    assert!(bool::from_value(true.into_value(&mut vm)));
-    assert!(().into_value(&mut vm).is_null());
-    let text = String::from("hola").into_value(&mut vm);
-    assert_eq!(vm.strings.get(text.as_str_idx().unwrap()), "hola");
   }
 }

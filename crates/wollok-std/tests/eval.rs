@@ -1,0 +1,279 @@
+//! Source in, result out, through the real lexer, parser, compiler, VM and
+//! `core.wlk`. Only observable behaviour, so it survives VM refactors.
+
+use wollok_ast::ast::Scope;
+use wollok_compiler::{CompileError, Compiled};
+use wollok_lexer::lexer::TokenStream;
+use wollok_vm::{value::Value, vm::Vm};
+
+fn compile(src: &str) -> (Vm, Result<Compiled, CompileError>) {
+  let mut vm = Vm::new();
+  wollok_std::install(&mut vm);
+  let scope = Scope::from_tokens(src, TokenStream::new(src)).expect("lex");
+  let compiled = wollok_compiler::compile(&scope, &vm.builtin_sources, &vm.natives);
+  (vm, compiled)
+}
+
+/// The value of the last top-level statement, written as a Wollok literal.
+fn eval(src: &str) -> String {
+  let (mut vm, compiled) = compile(src);
+  let compiled = compiled.expect("compile");
+  vm.load(&compiled.program);
+  let result = vm.run_method(&compiled.program, compiled.main, Value::Null, vec![]);
+
+  if let Some(n) = result.as_int() {
+    n.to_string()
+  } else if let Some(n) = result.as_float() {
+    n.to_string()
+  } else if let Some(b) = result.as_bool() {
+    b.to_string()
+  } else if let Some(idx) = result.as_str_idx() {
+    format!("\"{}\"", vm.strings.get(idx))
+  } else if result.is_null() {
+    "null".to_string()
+  } else {
+    panic!("the table can't express {result:?}")
+  }
+}
+
+#[track_caller]
+fn check(cases: &[(&str, &str)]) {
+  for (src, expected) in cases {
+    // Shown by the test runner when a case panics instead of returning.
+    eprintln!("case: {src}");
+    assert_eq!(eval(src), *expected, "source: {src}");
+  }
+}
+
+#[test]
+fn literals_and_operators() {
+  check(&[
+    ("", "null"),
+    ("null", "null"),
+    ("5.5", "5.5"),
+    // non commutative operands, so swapped arguments show up
+    ("10 - 3", "7"),
+    ("7 / 2", "3"),
+    ("7 % 3", "1"),
+    ("6 * 7", "42"),
+    // precedence, associativity, grouping
+    ("2 + 3 * 4", "14"),
+    ("(2 + 3) * 4", "20"),
+    ("10 - 3 - 2", "5"),
+    ("100 / 10 / 5", "2"),
+    // unary minus, and `a-1` is a subtraction, not `a` then `-1`
+    ("-5", "-5"),
+    ("let x = 3\n-x", "-3"),
+    ("let a = 10\nconst b = a-1\nb", "9"),
+    ("1 < 2", "true"),
+    ("2 < 1", "false"),
+    ("2 <= 2", "true"),
+    ("2 > 2", "false"),
+    ("2 >= 2", "true"),
+    ("3 == 3", "true"),
+    ("3 != 3", "false"),
+    ("5 == \"5\"", "false"),
+    ("!true", "false"),
+    ("!(1 > 2)", "true"),
+    ("true && false", "false"),
+    ("false || true", "true"),
+    ("true || false && false", "true"),
+    ("1 + 2 < 4 && 2 > 1", "true"),
+    // the right side would divide by zero if it ran
+    ("false && 1 / 0 == 0", "false"),
+    ("true || 1 / 0 == 0", "true"),
+  ]);
+}
+
+#[test]
+fn strings_and_to_string() {
+  check(&[
+    ("\"foo\" + \"bar\"", "\"foobar\""),
+    ("\"n=\" + 5", "\"n=5\""),
+    ("\"b=\" + true", "\"b=true\""),
+    ("5.toString()", "\"5\""),
+    ("false.toString()", "\"false\""),
+    ("class Ave {} new Ave().toString()", "\"a Ave\""),
+    ("console.toString()", "\"a console\""),
+    // a user `toString` wins, also when a native asks for it
+    (
+      "class Ave { method toString() = \"pio\" } new Ave().toString()",
+      "\"pio\"",
+    ),
+    (
+      "class Ave { method toString() = \"pio\" } \"dice \" + new Ave()",
+      "\"dice pio\"",
+    ),
+    (
+      "class Ave { method toString() = \"pio\" } [new Ave()].toString()",
+      "\"[pio]\"",
+    ),
+  ]);
+}
+
+#[test]
+fn arrays() {
+  check(&[
+    ("[].toString()", "\"[]\""),
+    ("[1, 2, 3].toString()", "\"[1, 2, 3]\""),
+    ("[1 + 1, [true]].toString()", "\"[2, [true]]\""),
+    ("const a = [1]\na.add(2)\na.toString()", "\"[1, 2]\""),
+  ]);
+}
+
+#[test]
+fn control_flow_params_and_locals() {
+  let sign = "object o {
+    method sign(n) {
+      if (n > 0) { return \"+\" } else if (n < 0) { return \"-\" }
+      return \"0\"
+    }
+  }\n";
+
+  check(&[
+    ("if (true) 1 else 2", "1"),
+    ("if (false) 1 else 2", "2"),
+    ("if (false) 1", "null"),
+    (&format!("{sign}o.sign(5)"), "\"+\""),
+    (&format!("{sign}o.sign(-5)"), "\"-\""),
+    (&format!("{sign}o.sign(0)"), "\"0\""),
+    // params and locals each keep their own slot
+    (
+      "object o {
+        method f(a, b) {
+          const c = a - b
+          let d = c * 10
+          d = d + 1
+          return d + a
+        }
+      }
+      o.f(7, 2)",
+      "58",
+    ),
+    (
+      "object o { method f(n) = if (n == 0) 0 else n + self.f(n - 1) } o.f(4)",
+      "10",
+    ),
+  ]);
+}
+
+#[test]
+fn objects_fields_and_messages() {
+  check(&[
+    // every initializer lands in its own field
+    (
+      "class P {
+        let a = 1
+        const b = 2
+        property c = 3
+        method all() = a * 100 + b * 10 + c
+      }
+      new P().all()",
+      "123",
+    ),
+    // state persists between messages and is per instance
+    (
+      "class Counter {
+        let n = 0
+        method inc() { n = n + 1 }
+        method n() = n
+      }
+      const a = new Counter()
+      const b = new Counter()
+      a.inc()
+      a.inc()
+      b.inc()
+      a.n() * 10 + b.n()",
+      "21",
+    ),
+    // self sends, with and without `self.`
+    (
+      "object o {
+        method base() = 4
+        method explicit() = self.base()
+        method implicit() = base()
+      }
+      o.explicit() * 10 + o.implicit()",
+      "44",
+    ),
+    (
+      "class P { property x = 1 } const p = new P() p.x = 5\np.x() * 10 + p.x",
+      "55",
+    ),
+    ("class P { const property x = 7 } new P().x()", "7"),
+    // singletons are visible from methods, even if declared later
+    (
+      "object a { method f() = b.g() }
+      object b { const name = \"b\" method g() = name }
+      a.f()",
+      "\"b\"",
+    ),
+    // one call site, alternating receiver classes
+    (
+      "class A { method id() = 1 }
+      class B { method id() = 2 }
+      object o { method ask(x) = x.id() }
+      const a = new A()
+      const b = new B()
+      o.ask(a) * 1000 + o.ask(b) * 100 + o.ask(a) * 10 + o.ask(b)",
+      "1212",
+    ),
+  ]);
+}
+
+#[test]
+fn compile_errors() {
+  let undefined = |name: &str| CompileError::UndefinedName(name.to_string());
+  let duplicate = |name: &str| CompileError::DuplicateClass(name.to_string());
+
+  for (src, expected) in [
+    ("nope", undefined("nope")),
+    ("nope = 1", undefined("nope")),
+    ("new Nope()", undefined("Nope")),
+    ("object o { method f() = nope } 1", undefined("nope")),
+    ("class A {} class A {}", duplicate("A")),
+    ("class A {} object A {}", duplicate("A")),
+    ("class Object {}", duplicate("Object")),
+  ] {
+    assert_eq!(compile(src).1.err(), Some(expected), "source: {src}");
+  }
+
+  let (_, native) = compile("class A { native method fly() }");
+  assert!(matches!(native, Err(CompileError::MissingNative(_))));
+}
+
+// Known bugs. Remove the `ignore` together with the fix.
+
+#[test]
+#[ignore = "bug: String does not understand `toString`"]
+fn a_string_is_its_own_to_string() {
+  check(&[("\"hola\".toString()", "\"hola\"")]);
+}
+
+#[test]
+#[ignore = "bug: String and Boolean have no `==`"]
+fn strings_and_booleans_compare_by_value() {
+  check(&[("\"a\" == \"a\"", "true"), ("true == false", "false")]);
+}
+
+#[test]
+#[ignore = "bug: the lexer splits identifiers starting with true/false/null"]
+fn identifiers_may_start_like_a_literal() {
+  check(&[
+    ("const trueValue = 1\ntrueValue", "1"),
+    ("const falsey = 2\nfalsey", "2"),
+    ("const nullable = 3\nnullable", "3"),
+  ]);
+}
+
+#[test]
+#[ignore = "bug: the parser rejects `else` on its own line"]
+fn else_may_start_on_the_next_line() {
+  check(&[("if (false) { 1 }\nelse { 2 }", "2")]);
+}
+
+#[test]
+#[ignore = "bug: a `const` can be reassigned"]
+fn reassigning_a_const_is_a_compile_error() {
+  assert!(compile("const a = 1\na = 2").1.is_err());
+}

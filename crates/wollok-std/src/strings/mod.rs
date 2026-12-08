@@ -25,34 +25,3 @@ impl Str {
     combined
   }
 }
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-  use crate::test_fn;
-  use crate::testing::assert_str;
-  use wollok_vm::native::NativeTable;
-
-  test_fn!(@isolated Str::install, concat_joins_two_strings, |vm: &mut Vm, program: Program, table: NativeTable| {
-    let a = Value::from(vm.strings.intern("hola, "));
-    let b = Value::from(vm.strings.intern("mundo"));
-
-    let f = table.lookup("String", "+", 1).unwrap();
-    let result = f(vm, &program, a, &[b]);
-
-    assert_str(vm, result, "hola, mundo");
-  });
-
-  test_fn!(
-    concat_joins_a_string_and_number,
-    |vm: &mut Vm, program: Program| {
-      let a = Value::from(vm.strings.intern("The answer is "));
-      let b = Value::from(42i64);
-
-      let f = vm.natives.lookup("String", "+", 1).unwrap();
-      let result = f(vm, &program, a, &[b]);
-
-      assert_str(vm, result, "The answer is 42");
-    }
-  );
-}

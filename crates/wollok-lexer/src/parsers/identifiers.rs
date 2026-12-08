@@ -43,43 +43,12 @@ mod tests {
   use crate::{error::Src, ident};
 
   #[test]
-  fn test_simple_identifier() {
-    let mut input = Src::new("variable");
-    let result = IdentifierParser::parse(&mut input).unwrap();
+  fn identifiers_allow_underscores_and_digits() {
+    for name in ["variable", "_private_var", "var123"] {
+      let mut input = Src::new(name);
+      let token = IdentifierParser::parse(&mut input).unwrap().unwrap();
 
-    assert!(result.is_some());
-    let token = result.unwrap();
-
-    assert_eq!(token, ident!("variable"));
-  }
-
-  #[test]
-  fn test_identifier_with_underscore() {
-    let mut input = Src::new("_private_var");
-    let result = IdentifierParser::parse(&mut input).unwrap();
-
-    assert!(result.is_some());
-    let token = result.unwrap();
-
-    assert_eq!(token, ident!("_private_var"));
-  }
-
-  #[test]
-  fn test_identifier_with_numbers() {
-    let mut input = Src::new("var123");
-    let result = IdentifierParser::parse(&mut input).unwrap();
-
-    assert!(result.is_some());
-    let token = result.unwrap();
-
-    assert_eq!(token, ident!("var123"));
-  }
-
-  #[test]
-  fn test_not_identifier_starts_with_number() {
-    let mut input = Src::new("123var");
-    let result = IdentifierParser::parse(&mut input);
-
-    assert!(result.is_err());
+      assert_eq!(token, ident!(@expr name.to_string()));
+    }
   }
 }

@@ -11,36 +11,28 @@ fn parse(input: &str) -> Scope {
 
 #[test]
 fn multiline_array_literal() {
-  parse(
-    r#"const tabla = [
-            ["A", "B", "C"],
-            ["1", "2", "3"],
-        ]"#,
+  assert_eq!(
+    parse("const t = [\n  [1, 2],\n  [3],\n]"),
+    parse("const t = [[1, 2], [3]]")
   );
 }
 
 #[test]
 fn multiline_method_chain() {
-  parse(
-    r"const resultado = numeros
-            .filter(n => n > 2)
-            .map(n => n * 3)
-            .fold(0, (sum, n) => sum + n)",
+  assert_eq!(
+    parse("const r = numeros\n  .filter(n => n > 2)\n  .map(n => n * 3)"),
+    parse("const r = numeros.filter(n => n > 2).map(n => n * 3)")
   );
 }
 
 #[test]
 fn inline_body_on_next_line() {
-  let scope = parse(
-    r"object articulo {
-            method tieneEtiqueta(etiqueta) =
-                etiquetas.contains(etiqueta)
-        }",
-  );
   // The real bug: this used to silently produce an EMPTY method body
   // instead of erroring or parsing the expression.
-  let text = scope.to_string();
-  assert!(text.contains("contains"), "body was dropped: {text}");
+  assert_eq!(
+    parse("object a { method f(x) =\n    x.g(x)\n}"),
+    parse("object a { method f(x) = x.g(x) }")
+  );
 }
 
 #[test]
@@ -81,16 +73,24 @@ fn float_numbers_with_decimal() {
 #[test]
 fn comments_between_and_after_members() {
   for kind in ["object a", "class A"] {
-    parse(&format!(
-      "{kind} {{
-        method f() = 1
-        // entre dos
-        method g() {{
-          return 2
-        }}
+    assert_eq!(
+      parse(&format!(
+        "{kind} {{
+          method f() = 1
+          // entre dos
+          method g() = 2
 
-        // antes de cerrar
-      }}"
-    ));
+          // antes de cerrar
+        }}"
+      )),
+      parse(&format!("{kind} {{\n method f() = 1\n method g() = 2\n }}"))
+    );
   }
+}
+
+#[test]
+fn pow_is_right_associative_and_binds_tighter_than_modulo() {
+  // nothing implements `**` yet, so this can't be checked by running it
+  assert_eq!(parse("2 ** 3 ** 2"), parse("2 ** (3 ** 2)"));
+  assert_eq!(parse("2 ** 3 % 2"), parse("(2 ** 3) % 2"));
 }

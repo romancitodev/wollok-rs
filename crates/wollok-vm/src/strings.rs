@@ -39,25 +39,12 @@ mod tests {
   use super::*;
 
   #[test]
-  fn interning_the_same_content_twice_returns_the_same_id() {
+  fn strings_are_interned_by_content() {
     let mut table = StringTable::default();
-    let a = table.intern("pepita");
-    let b = table.intern("pepita");
-    assert_eq!(a, b);
-  }
+    let pepita = table.intern("pepita");
 
-  #[test]
-  fn distinct_content_gets_distinct_ids() {
-    let mut table = StringTable::default();
-    let a = table.intern("pepita");
-    let b = table.intern("alpiste");
-    assert_ne!(a, b);
-  }
-
-  #[test]
-  fn get_round_trips_the_content() {
-    let mut table = StringTable::default();
-    let id = table.intern("hola, soy pepita!");
-    assert_eq!(table.get(id), "hola, soy pepita!");
+    assert_eq!(table.intern("pepita"), pepita);
+    assert_ne!(table.intern("alpiste"), pepita);
+    assert_eq!(table.get(pepita), "pepita");
   }
 }

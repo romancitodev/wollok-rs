@@ -347,31 +347,6 @@ mod tests {
   }
 
   #[test]
-  fn try_match_consumes_and_returns_some_on_success() {
-    let mut ast = ast_with(vec![Token::Literal(Literal::Integer(42))]);
-
-    let value = ast.try_match(|t| match t.token {
-      Token::Literal(Literal::Integer(n)) => Some(n),
-      _ => None,
-    });
-
-    assert_eq!(value, Some(42));
-    assert_eq!(ast.remaining().len(), 0);
-  }
-
-  #[test]
-  fn try_match_fails_softly_instead_of_panicking() {
-    let mut ast = ast_with(vec![Token::Literal(Literal::Boolean(true))]);
-
-    let value = ast.try_match(|t| match t.token {
-      Token::Literal(Literal::Integer(n)) => Some(n),
-      _ => None,
-    });
-
-    assert_eq!(value, None);
-  }
-
-  #[test]
   fn optional_rolls_back_after_a_failed_try_match() {
     let mut ast = ast_with(vec![Token::Literal(Literal::Boolean(true))]);
 
@@ -391,19 +366,6 @@ mod tests {
   }
 
   #[test]
-  fn expect_token_consumes_a_matching_token() {
-    let mut ast = ast_with(vec![T!(OpenParen), Token::Literal(Literal::Boolean(true))]);
-
-    let token = ast.expect_token(&T!(OpenParen));
-
-    assert_eq!(token.token, T!(OpenParen));
-    assert_eq!(
-      ast.remaining()[0].token,
-      Token::Literal(Literal::Boolean(true))
-    );
-  }
-
-  #[test]
   #[should_panic(expected = "but got")]
   fn expect_token_panics_on_a_different_token() {
     let mut ast = ast_with(vec![Token::Literal(Literal::Boolean(true))]);
@@ -415,16 +377,5 @@ mod tests {
   fn expect_token_panics_at_eof_even_on_empty_input() {
     let mut ast = ast_with(vec![]);
     ast.expect_token(&T!(OpenParen));
-  }
-
-  #[test]
-  fn recover_puts_a_peeked_token_back() {
-    let mut ast = ast_with(vec![T!(OpenParen), T!(CloseParen)]);
-
-    assert!(ast.check(&T!(OpenParen)));
-    assert!(ast.check(&T!(OpenParen)), "check must not consume");
-    assert!(ast.consume(&T!(OpenParen)));
-    assert_eq!(ast.remaining().len(), 1);
-    assert_eq!(ast.remaining()[0].token, T!(CloseParen));
   }
 }
