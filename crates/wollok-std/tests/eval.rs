@@ -245,6 +245,12 @@ fn compile_errors() {
 // Known bugs. Remove the `ignore` together with the fix.
 
 #[test]
+#[ignore = "bug: String does not understand `toString`"]
+fn a_string_is_its_own_to_string() {
+  check(&[("\"hola\".toString()", "\"hola\"")]);
+}
+
+#[test]
 #[ignore = "bug: String and Boolean have no `==`"]
 fn strings_and_booleans_compare_by_value() {
   check(&[("\"a\" == \"a\"", "true"), ("true == false", "false")]);
