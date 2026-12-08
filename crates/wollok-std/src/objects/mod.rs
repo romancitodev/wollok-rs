@@ -1,5 +1,4 @@
-//! Defaults every heap object falls back to when its own class has no
-//! selector for it. Not real inheritance, see docs/backlog.md item 4.
+//! `Object` methods, copied by the compiler into every class's vtable.
 
 use wollok_vm::program::Program;
 use wollok_vm::value::Value;

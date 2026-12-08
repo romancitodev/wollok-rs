@@ -1,9 +1,7 @@
-//! Native method mechanism: `Int`/`Float`/`Bool`/`Str` primitives, plus
-//! two fallback buckets for `Value::Object` (generic `toString`-style
-//! defaults, and per-class-name natives like `console`). No
-//! implementations here, those live in `wollok-std`, registered into a
-//! `Vm` via `wollok_std::install`. Not real inheritance, see
-//! `docs/backlog.md` item 4.
+//! Native method mechanism. The compiler links each `native method` into
+//! its class's vtable, looked up here by class name. No implementations
+//! here, those live in `wollok-std`, registered into a `Vm` via
+//! `wollok_std::install`.
 
 use crate::program::Program;
 use crate::value::Value;
@@ -162,44 +160,6 @@ impl NativeTable {
   #[must_use]
   pub fn lookup(&self, class: &str, selector: &str, arity: u8) -> Option<NativeFn> {
     self.find(class, selector, arity).map(|idx| self.get(idx))
-  }
-}
-
-/// Looks up and calls a native method on `receiver`. Only for true
-/// primitives, an `Object` receiver never reaches this.
-///
-/// # Panics
-/// If `receiver`'s kind has no method registered for `selector`/this arity.
-pub fn dispatch(
-  vm: &mut Vm,
-  program: &Program,
-  selector: &str,
-  receiver: Value,
-  args: &[Value],
-) -> Value {
-  let arity = u8::try_from(args.len()).expect("more than 255 args");
-  let class = class_name_of(&receiver);
-  match vm.natives.lookup(class, selector, arity) {
-    Some(method) => method(vm, program, receiver, args),
-    None => panic!(
-      "{} does not understand #{}",
-      class_name_of(&receiver),
-      selector
-    ),
-  }
-}
-
-/// Human-readable receiver name for "X does not understand #y" panics.
-/// Covers `Null`/`Object` too, unlike `PrimitiveKind`.
-#[must_use]
-pub fn class_name_of(value: &Value) -> &'static str {
-  match value {
-    Value::Null => "Null",
-    Value::Bool(_) => "Boolean",
-    Value::Int(_) => "Number",
-    Value::Float(_) => "Float",
-    Value::Str(_) => "String",
-    Value::Object(_) => "Object",
   }
 }
 
