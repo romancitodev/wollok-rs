@@ -242,13 +242,12 @@ fn compile_errors() {
   assert!(matches!(native, Err(CompileError::MissingNative(_))));
 }
 
-// Known bugs. Remove the `ignore` together with the fix.
-
 #[test]
-#[ignore = "bug: String does not understand `toString`"]
 fn a_string_is_its_own_to_string() {
   check(&[("\"hola\".toString()", "\"hola\"")]);
 }
+
+// Known bugs. Remove the `ignore` together with the fix.
 
 #[test]
 #[ignore = "bug: String and Boolean have no `==`"]
