@@ -121,41 +121,33 @@ impl Vm {
           arg_count,
           cache_slot,
         } => {
+          let selector_name = program.selectors.name_of(*method_name);
           let mut call_args = vec![Value::Null; *arg_count as usize];
           for slot in call_args.iter_mut().rev() {
             *slot = frame.pop();
           }
           let receiver_v = frame.pop();
 
-          let result = if let Some(obj) = receiver_v.as_object() {
-            let class = self.heap.class_of(obj);
-            if let Some(method_ref) = self.caches.get(*cache_slot).lookup(class) {
-              self.run_method(program, method_ref, receiver_v, call_args)
-            } else if let Some(method_ref) = program.classes.lookup(class, *method_name) {
-              self.caches.get_mut(*cache_slot).store(class, method_ref);
-              self.run_method(program, method_ref, receiver_v, call_args)
-            } else {
-              // No vtable entry: try a native pinned to this class,
-              // then the generic Object fallback. Not inheritance,
-              // see docs/backlog.md item 4.
-              let selector_name = program.selectors.name_of(*method_name);
-              let found = self
-                .natives
-                .lookup(program.classes.name_of(class), selector_name, *arg_count)
-                .or_else(|| self.natives.lookup("Object", selector_name, *arg_count));
-              match found {
-                Some(method) => method(self, program, receiver_v, &call_args),
-                None => panic!(
-                  "{} does not understand #{}",
-                  program.classes.name_of(class),
-                  selector_name
-                ),
-              }
-            }
-          } else {
-            let selector_name = program.selectors.name_of(*method_name);
-            native::dispatch(self, program, selector_name, receiver_v, &call_args)
-          };
+          let class = self
+            .class_of(receiver_v)
+            .unwrap_or_else(|| panic!("Null does not understand #{selector_name}"));
+
+          let class_name = program.classes.name_of(class);
+
+          let method = self
+            .caches
+            .get(*cache_slot)
+            .lookup(class)
+            .unwrap_or_else(|| {
+              let m = program
+                .classes
+                .lookup(class, *method_name)
+                .unwrap_or_else(|| panic!("{class_name} does not understand #{selector_name}"));
+              self.caches.get_mut(*cache_slot).store(class, m);
+              m
+            });
+
+          let result = self.run_method(program, method, receiver_v, call_args);
           frame.push(result);
         }
 
