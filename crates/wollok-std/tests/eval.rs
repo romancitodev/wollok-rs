@@ -272,6 +272,15 @@ fn else_may_start_on_the_next_line() {
 }
 
 #[test]
+#[ignore = "bug: every send recurses on the Rust stack, deep recursion overflows"]
+fn deep_recursion_does_not_overflow() {
+  check(&[(
+    "object o { method f(n) = if (n == 0) 0 else 1 + self.f(n - 1) } o.f(100000)",
+    "100000",
+  )]);
+}
+
+#[test]
 #[ignore = "bug: a `const` can be reassigned"]
 fn reassigning_a_const_is_a_compile_error() {
   assert!(compile("const a = 1\na = 2").1.is_err());

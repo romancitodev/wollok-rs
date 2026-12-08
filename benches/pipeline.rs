@@ -101,6 +101,7 @@ fn bench_parse_scaling(c: &mut Criterion) {
 fn benches(c: &mut Criterion) {
   bench_fixture(c, "aritmetica");
   bench_fixture(c, "mensajes");
+  bench_fixture(c, "recursion");
   bench_parse_scaling(c);
 }
 
