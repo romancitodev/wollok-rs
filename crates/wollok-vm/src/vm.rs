@@ -203,31 +203,18 @@ impl Vm {
     args: Vec<Value>,
   ) -> Value {
     let arity = u8::try_from(args.len()).expect("more than 255 args");
+    let class = self
+      .class_of(receiver)
+      .unwrap_or_else(|| panic!("Null does not understand #{selector}"));
+    let classname = program.classes.name_of(class);
 
-    if let Some(obj) = receiver.as_object() {
-      let class = self.heap.class_of(obj);
-      let overridden = program
-        .selectors
-        .id_of(selector, arity)
-        .and_then(|id| program.classes.lookup(class, id));
-      if let Some(method_ref) = overridden {
-        return self.run_method(program, method_ref, receiver, args);
-      }
-      let found = self
-        .natives
-        .lookup(program.classes.name_of(class), selector, arity)
-        .or_else(|| self.natives.lookup("Object", selector, arity));
-      return match found {
-        Some(method) => method(self, program, receiver, &args),
-        None => panic!(
-          "{} does not understand #{}",
-          program.classes.name_of(class),
-          selector
-        ),
-      };
-    }
+    let method = program
+      .selectors
+      .id_of(selector, arity)
+      .and_then(|s| program.classes.lookup(class, s))
+      .unwrap_or_else(|| panic!("{classname} does not understand #{selector}"));
 
-    native::dispatch(self, program, selector, receiver, &args)
+    self.run_method(program, method, receiver, args)
   }
 }
 
