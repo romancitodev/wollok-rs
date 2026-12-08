@@ -26,6 +26,7 @@ class Boolean inherits Object {
 
 class String inherits Object {
   native method +(other)
+  native method toString()
 }
 
 class Array inherits Object {

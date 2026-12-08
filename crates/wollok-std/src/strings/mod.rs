@@ -9,6 +9,7 @@ pub struct Str;
 
 #[wollok::class("String")]
 impl Str {
+  #[method]
   fn to_string(vm: &Vm, this: Value) -> String {
     let idx = this
       .as_str_idx()
@@ -17,11 +18,11 @@ impl Str {
   }
 
   #[method(name = "+")]
-  fn concat(vm: &mut Vm, program: &Program, this: Value, rhs: Value) -> Value {
+  fn concat(vm: &mut Vm, program: &Program, this: Value, rhs: Value) -> String {
     let lhs = Self::to_string(vm, this);
     let rhs = crate::util::stringify(vm, program, rhs);
     let combined = format!("{lhs}{rhs}");
-    Value::from(vm.strings.intern(&combined))
+    combined
   }
 }
 

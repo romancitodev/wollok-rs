@@ -27,7 +27,7 @@ use wollok_lexer::lexer::TokenStream;
 use wollok_vm::{
   bytecode::{GlobalIdx, Instr},
   dispatch::MethodRef,
-  heap::classes,
+  heap::classes::{self, OBJECT},
   method::Method,
   native::NativeTable,
   program::Program,
@@ -89,9 +89,11 @@ pub fn compile(
 
   program.globals = u32::try_from(globals.len()).unwrap();
 
+  let mut object_vtable = HashMap::new();
+
   for item in &class_like_items {
     let info = &classes[item.name()];
-    let mut vtable = HashMap::new();
+    let mut vtable = object_vtable.clone();
 
     for member in item.body() {
       if let Item::Property(prop) = member {
@@ -134,6 +136,10 @@ pub fn compile(
     }
 
     let ctor = compile_ctor(item, info, &classes, &globals, &mut program)?;
+
+    if info.id == OBJECT && !builtins.is_empty() {
+      object_vtable = vtable.clone();
+    }
 
     let class_id = program.classes.define(
       item.name().to_owned(),
