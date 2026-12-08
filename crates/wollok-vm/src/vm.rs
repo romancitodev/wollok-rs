@@ -1,7 +1,8 @@
 use crate::bytecode::Instr;
 use crate::dispatch::{InlineCacheTable, MethodRef};
 use crate::frame::Frame;
-use crate::heap::Heap;
+use crate::heap::classes::{BOOLEAN, NUMBER, STRING};
+use crate::heap::{ClassId, Heap};
 use crate::native;
 use crate::program::Program;
 use crate::strings::StringTable;
@@ -35,6 +36,16 @@ impl Vm {
     self.caches = InlineCacheTable::default();
     for _ in 0..program.cache_slots {
       self.caches.reserve_slot();
+    }
+  }
+
+  fn class_of(&self, value: Value) -> Option<ClassId> {
+    match value {
+      Value::Object(obj) => Some(self.heap.class_of(obj)),
+      Value::Int(_) | Value::Float(_) => Some(NUMBER),
+      Value::Bool(_) => Some(BOOLEAN),
+      Value::Str(_) => Some(STRING),
+      Value::Null => None,
     }
   }
 
@@ -225,5 +236,24 @@ impl Vm {
     }
 
     native::dispatch(self, program, selector, receiver, &args)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn class_of_covers_every_value_variant() {
+    let mut vm = Vm::new();
+    let object = Value::from(vm.heap.alloc(ClassId(7), vec![]));
+    let text = Value::from(vm.strings.intern("hola"));
+
+    assert_eq!(vm.class_of(object), Some(ClassId(7)));
+    assert_eq!(vm.class_of(Value::from(1i64)), Some(NUMBER));
+    assert_eq!(vm.class_of(Value::from(1.5f64)), Some(NUMBER));
+    assert_eq!(vm.class_of(Value::from(true)), Some(BOOLEAN));
+    assert_eq!(vm.class_of(text), Some(STRING));
+    assert_eq!(vm.class_of(Value::Null), None);
   }
 }
