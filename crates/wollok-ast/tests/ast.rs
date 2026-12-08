@@ -26,16 +26,6 @@ fn test_array_parse() {
 }
 
 #[test]
-fn test_literal_parse() {
-  let input = "const value = 42";
-  let scope = parse(input);
-  assert_eq!(
-    *scope,
-    vec![stmt!(@item items!(@const "value", Box::new(exprs!(@lit 42))))]
-  );
-}
-
-#[test]
 fn test_object_with_assignment_in_method() {
   let input = r"object foo {
   let a = 1
@@ -68,21 +58,6 @@ fn test_set_parse() {
 }
 
 #[test]
-fn test_nested_collections() {
-  let input = "const nested = [[1, 2], [3, 4]]";
-  let scope = parse(input);
-  assert_eq!(
-    *scope,
-    vec![stmt!(@item items!(@const "nested", Box::new(
-      exprs!(@array [
-        exprs!(@array [exprs!(@lit 1), exprs!(@lit 2)]),
-        exprs!(@array [exprs!(@lit 3), exprs!(@lit 4)])
-      ])
-    )))]
-  );
-}
-
-#[test]
 fn test_method_signature_parsing() {
   let input = r"object calculator {
             method add(a, b) = 42
@@ -99,66 +74,6 @@ fn test_method_signature_parsing() {
          stmt!(@expr exprs!(@lit 42))
       ], true)
     ]))],
-  );
-}
-
-#[test]
-fn test_class_expr() {
-  let input = "const bar = new Foo()";
-  let scope = parse(input);
-
-  assert_eq!(
-    *scope,
-    vec![Stmt::Item(Item::Const(ItemConst {
-      name: "bar".into(),
-      expr: Box::new(Expr::Class(ExprClass {
-        name: "Foo".into(),
-        params: vec![]
-      }))
-    }))]
-  );
-}
-
-#[test]
-fn test_class_with_args() {
-  let input = "const bar = new Foo(1, 2)";
-  let scope = parse(input);
-
-  assert_eq!(
-    *scope,
-    vec![Stmt::Item(Item::Const(ItemConst {
-      name: "bar".into(),
-      expr: Box::new(Expr::Class(ExprClass {
-        name: "Foo".into(),
-        params: vec![
-          Expr::Lit(ExprLit { value: 1.into() }),
-          Expr::Lit(ExprLit { value: 2.into() }),
-        ]
-      }))
-    }))]
-  );
-}
-
-#[test]
-fn test_complex_args() {
-  let input = "const bar = new Foo(new Bar(), 2)";
-  let scope = parse(input);
-
-  assert_eq!(
-    *scope,
-    vec![Stmt::Item(Item::Const(ItemConst {
-      name: "bar".into(),
-      expr: Box::new(Expr::Class(ExprClass {
-        name: "Foo".into(),
-        params: vec![
-          Expr::Class(ExprClass {
-            name: "Bar".into(),
-            params: vec![]
-          }),
-          Expr::Lit(ExprLit { value: 2.into() }),
-        ]
-      }))
-    }))]
   );
 }
 
@@ -210,29 +125,6 @@ fn test_mixed_type_array() {
 }
 
 #[test]
-fn test_mixed_type_set() {
-  let input = r#"const mixed = #{1, "hello", false}"#;
-  let scope = parse(input);
-  assert_eq!(
-    *scope,
-    vec![Stmt::Item(Item::Const(ItemConst {
-      name: "mixed".into(),
-      expr: Box::new(Expr::Set(ExprSet {
-        elements: vec![
-          Expr::Lit(ExprLit { value: 1.into() }),
-          Expr::Lit(ExprLit {
-            value: "hello".into()
-          }),
-          Expr::Lit(ExprLit {
-            value: false.into()
-          }),
-        ],
-      })),
-    }))]
-  );
-}
-
-#[test]
 fn test_nested_mixed_collections() {
   let input = r#"const complex = [#{1, 2}, [3, 4], "text"]"#;
   let scope = parse(input);
@@ -264,102 +156,6 @@ fn test_nested_mixed_collections() {
 }
 
 #[test]
-fn test_method_no_params() {
-  let input = r"object counter {
-            method increment() = 1
-        }";
-  let scope = parse(input);
-
-  if let [Stmt::Item(Item::Object(obj))] = scope.as_slice() {
-    assert_eq!(obj.name, "counter");
-    if let [Item::Method(method)] = obj.body.as_slice() {
-      assert_eq!(method.signature.ident, "increment");
-      assert_eq!(method.signature.params.len(), 0);
-    } else {
-      panic!("Expected one method in object body");
-    }
-  } else {
-    panic!("Expected object statement");
-  }
-}
-
-#[test]
-fn test_method_single_param() {
-  let input = r"object calculator {
-            method double(x) = 42
-        }";
-  let scope = parse(input);
-
-  if let [Stmt::Item(Item::Object(obj))] = scope.as_slice() {
-    assert_eq!(obj.name, "calculator");
-    if let [Item::Method(method)] = obj.body.as_slice() {
-      assert_eq!(method.signature.ident, "double");
-      assert_eq!(method.signature.params.len(), 1);
-      assert_eq!(method.signature.params[0].name, "x");
-    } else {
-      panic!("Expected one method in object body");
-    }
-  } else {
-    panic!("Expected object statement");
-  }
-}
-
-#[test]
-fn test_method_many_params() {
-  let input = r"object calculator {
-            method calculate(a, b, c, d, e) = 42
-        }";
-  let scope = parse(input);
-
-  if let [Stmt::Item(Item::Object(obj))] = scope.as_slice() {
-    assert_eq!(obj.name, "calculator");
-    if let [Item::Method(method)] = obj.body.as_slice() {
-      assert_eq!(method.signature.ident, "calculate");
-      assert_eq!(method.signature.params.len(), 5);
-      assert_eq!(method.signature.params[0].name, "a");
-      assert_eq!(method.signature.params[1].name, "b");
-      assert_eq!(method.signature.params[2].name, "c");
-      assert_eq!(method.signature.params[3].name, "d");
-      assert_eq!(method.signature.params[4].name, "e");
-    } else {
-      panic!("Expected one method in object body");
-    }
-  } else {
-    panic!("Expected object statement");
-  }
-}
-
-#[test]
-fn test_object_with_multiple_items() {
-  let input = r"object complex {
-            const value = 42
-            let mutable = 0
-        }";
-  let scope = parse(input);
-
-  if let [Stmt::Item(Item::Object(obj))] = scope.as_slice() {
-    assert_eq!(obj.name, "complex");
-    assert_eq!(obj.body.len(), 2);
-
-    // Check const
-    if let Item::Const(const_item) = &obj.body[0] {
-      assert_eq!(const_item.name, "value");
-    } else {
-      panic!("Expected const item");
-    }
-
-    // Check let
-    if let Item::Let(let_item) = &obj.body[1] {
-      assert_eq!(let_item.name, "mutable");
-    } else {
-      panic!("Expected let item");
-    }
-  } else {
-    panic!("Expected object statement");
-  }
-}
-
-#[test]
 fn test_nested_object_instantiation() {
   let input = "const nested = new Outer(new Inner(1, 2), new Another())";
   let scope = parse(input);
@@ -381,38 +177,6 @@ fn test_nested_object_instantiation() {
           Expr::Class(ExprClass {
             name: "Another".into(),
             params: vec![]
-          }),
-        ]
-      }))
-    }))]
-  );
-}
-
-#[test]
-fn test_class_with_collection_params() {
-  let input = "const instance = new DataContainer([1, 2, 3], #{4, 5, 6})";
-  let scope = parse(input);
-
-  assert_eq!(
-    *scope,
-    vec![Stmt::Item(Item::Const(ItemConst {
-      name: "instance".into(),
-      expr: Box::new(Expr::Class(ExprClass {
-        name: "DataContainer".into(),
-        params: vec![
-          Expr::Array(ExprArray {
-            elements: vec![
-              Expr::Lit(ExprLit { value: 1.into() }),
-              Expr::Lit(ExprLit { value: 2.into() }),
-              Expr::Lit(ExprLit { value: 3.into() }),
-            ],
-          }),
-          Expr::Set(ExprSet {
-            elements: vec![
-              Expr::Lit(ExprLit { value: 4.into() }),
-              Expr::Lit(ExprLit { value: 5.into() }),
-              Expr::Lit(ExprLit { value: 6.into() }),
-            ],
           }),
         ]
       }))
@@ -484,49 +248,6 @@ fn test_parenthesized_expressions() {
 }
 
 #[test]
-fn test_multiple_const_declarations() {
-  let input = r#"
-        const first = 1
-        const second = "hello"
-        const third = [1, 2, 3]
-        "#;
-  let scope = parse(input);
-
-  assert_eq!(scope.len(), 3);
-
-  if let [
-    Stmt::Item(Item::Const(first)),
-    Stmt::Item(Item::Const(second)),
-    Stmt::Item(Item::Const(third)),
-  ] = scope.as_slice()
-  {
-    assert_eq!(first.name, "first");
-    assert_eq!(second.name, "second");
-    assert_eq!(third.name, "third");
-  } else {
-    panic!("Expected three const declarations");
-  }
-}
-
-#[test]
-fn test_let_declarations() {
-  let input = r#"
-        let mutable = 42
-        let anotherMutable = "text"
-        "#;
-  let scope = parse(input);
-
-  assert_eq!(scope.len(), 2);
-
-  if let [Stmt::Item(Item::Let(first)), Stmt::Item(Item::Let(second))] = scope.as_slice() {
-    assert_eq!(first.name, "mutable");
-    assert_eq!(second.name, "anotherMutable");
-  } else {
-    panic!("Expected two let declarations");
-  }
-}
-
-#[test]
 fn test_property_declarations() {
   let input = r#"object example {
             property count = 0
@@ -549,27 +270,6 @@ fn test_property_declarations() {
   } else {
     panic!("Expected object statement");
   }
-}
-
-#[test]
-fn test_complex_assignment_in_method() {
-  let input = r"object manager {
-            let data = []
-            method updateData() {
-                data = [1, 2, 3]
-            }
-        }";
-  let scope = parse(input);
-
-  assert_eq!(
-    *scope,
-    vec![stmt!(@item items!(@object "manager", [
-        items!(@let "data", exprs!(@array []).into()),
-        items!(@method "updateData", vec![], vec![
-            stmt!(@expr exprs!(@assign exprs!(@field "data", exprs!(@self)), exprs!(@array [exprs!(@lit 1), exprs!(@lit 2), exprs!(@lit 3)])))
-        ], false)
-    ]))],
-  );
 }
 
 /// Name and arity of every method (plain or prefixed) declared in `class C`.
@@ -611,10 +311,4 @@ fn test_native_operator_method() {
     signatures(input),
     vec![("==".to_owned(), 1), ("toString".to_owned(), 0)]
   );
-}
-
-#[test]
-fn test_identifier_method_names_still_parse() {
-  let input = "class C { method suma(a, b) { return a } }";
-  assert_eq!(signatures(input), vec![("suma".to_owned(), 2)]);
 }

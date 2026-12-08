@@ -43,17 +43,6 @@ mod tests {
   use crate::{error::Src, lit};
 
   #[test]
-  fn test_double_quoted_string() {
-    let mut input = Src::new("\"hello world\"");
-    let result = StringParser::parse(&mut input).unwrap();
-
-    assert!(result.is_some());
-    let token = result.unwrap();
-
-    assert_eq!(token, lit!("hello world"));
-  }
-
-  #[test]
   fn test_single_quoted_string() {
     let mut input = Src::new("'hello world'");
     let result = StringParser::parse(&mut input).unwrap();

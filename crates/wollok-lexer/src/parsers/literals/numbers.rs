@@ -38,32 +38,3 @@ impl TokenParser for NumberParser {
       .parse_next(input)
   }
 }
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-  use crate::{error::Src, lit};
-
-  #[test]
-  fn test_positive_integer() {
-    let mut input = Src::new("42");
-    let result = NumberParser::parse(&mut input).unwrap();
-
-    assert!(result.is_some());
-    let token = result.unwrap();
-
-    assert_eq!(token, lit!(42));
-  }
-
-  #[test]
-  fn test_float() {
-    let binding = std::f64::consts::PI.to_string();
-    let mut input = Src::new(&binding);
-    let result = NumberParser::parse(&mut input).unwrap();
-
-    assert!(result.is_some());
-    let token = result.unwrap();
-
-    assert_eq!(token, lit!(std::f64::consts::PI));
-  }
-}

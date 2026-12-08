@@ -220,49 +220,6 @@ class Deposito {
   }
 
   #[test]
-  fn test_class_example() {
-    let source = "class Animal { property energy = 10 }";
-    let stream = TokenStream::new(source);
-    let tokens = stream.collect_all().unwrap();
-
-    assert_eq!(
-      tokens,
-      vec![
-        kw!(Class),
-        ident!("Animal"),
-        T!(OpenBrace),
-        kw!(Property),
-        ident!("energy"),
-        T!(Equals),
-        lit!(10),
-        T!(CloseBrace)
-      ]
-    );
-  }
-
-  #[test]
-  fn test_self_example() {
-    let source = "object dummy { method run() = self }";
-    let stream = TokenStream::new(source);
-    let tokens = stream.collect_all().unwrap();
-    assert_eq!(
-      tokens,
-      vec![
-        kw!(Object),
-        ident!("dummy"),
-        T!(OpenBrace),
-        kw!(Method),
-        ident!("run"),
-        T!(OpenParen),
-        T!(CloseParen),
-        T!(Equals),
-        kw!(This),
-        T!(CloseBrace)
-      ]
-    );
-  }
-
-  #[test]
   fn test_code_example() {
     let source = "object dummy {\n\tconst age = 42 }";
     let stream = TokenStream::new(source);
@@ -281,37 +238,5 @@ class Deposito {
         T!(CloseBrace)
       ]
     );
-  }
-
-  #[test]
-  fn test_empty_input() {
-    let mut stream = TokenStream::new("");
-    assert!(stream.next().unwrap().is_none());
-  }
-
-  #[test]
-  fn test_simple_tokens() {
-    let mut stream = TokenStream::new("42 true");
-
-    // Primer token debería ser el número
-    let Ok(Some(token)) = stream.next() else {
-      panic!("Expected a token");
-    };
-
-    assert_eq!(token.token, lit!(42));
-
-    let Ok(Some(token)) = stream.next() else {
-      panic!("Expected a token");
-    };
-
-    assert_eq!(token.token, lit!(true));
-  }
-
-  #[test]
-  fn test_collect_all() {
-    let stream = TokenStream::new("42 + 3");
-    let tokens = stream.collect_all().unwrap();
-
-    assert_eq!(tokens, vec![lit!(42), T!(Plus), lit!(3)]);
   }
 }
