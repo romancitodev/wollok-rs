@@ -44,6 +44,20 @@ impl<'a> ClassLike<'a> {
   pub(crate) fn is_object(&self) -> bool {
     matches!(self, ClassLike::Object(_))
   }
+
+  #[expect(dead_code)] // It will be used to sort by inheritance depth
+  pub(crate) fn parent(&self) -> Result<Option<&str>, CompileError> {
+    let Self::Class(c) = self else {
+      return Ok(None);
+    };
+    match c.superclass.as_deref() {
+      None => Ok(None),
+      Some([superclass]) => Ok(Some(superclass)),
+      _ => Err(CompileError::Unsupported(
+        "more than a superclass is not supported, try using mixins instead.".to_owned(),
+      )),
+    }
+  }
 }
 
 /// First pass: assigns every class/object a `ClassId` (matching the order
