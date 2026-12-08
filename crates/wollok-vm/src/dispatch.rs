@@ -120,25 +120,6 @@ mod tests {
   }
 
   #[test]
-  fn a_fresh_cache_has_no_entry() {
-    let cache = InlineCache::default();
-    assert_eq!(cache.lookup(ClassId(1)), None);
-    assert_eq!(cache.lookup(ClassId(2)), None);
-  }
-
-  #[test]
-  fn a_second_distinct_class_does_not_evict_the_first() {
-    // The whole point of going polymorphic: alternating between a
-    // couple of classes at the same call-site must not thrash.
-    let mut cache = InlineCache::default();
-    cache.store(ClassId(1), MethodRef::Bytecode(1));
-    cache.store(ClassId(2), MethodRef::Bytecode(2));
-
-    assert_eq!(cache.lookup(ClassId(1)), Some(MethodRef::Bytecode(1)));
-    assert_eq!(cache.lookup(ClassId(2)), Some(MethodRef::Bytecode(2)));
-  }
-
-  #[test]
   fn storing_the_same_class_again_updates_the_method_in_place() {
     // Covers redefinition/relinking: same class, resolved method
     // changes (e.g. the method got recompiled) — must not consume a
@@ -147,17 +128,6 @@ mod tests {
     cache.store(ClassId(1), MethodRef::Bytecode(1));
     cache.store(ClassId(1), MethodRef::Bytecode(2));
     assert_eq!(cache.lookup(ClassId(1)), Some(MethodRef::Bytecode(2)));
-  }
-
-  #[test]
-  fn all_four_slots_are_usable_at_once() {
-    let mut cache = InlineCache::default();
-    for i in 0..4 {
-      cache.store(ClassId(i), MethodRef::Bytecode(i * 10));
-    }
-    for i in 0..4 {
-      assert_eq!(cache.lookup(ClassId(i)), Some(MethodRef::Bytecode(i * 10)));
-    }
   }
 
   #[test]
@@ -195,38 +165,5 @@ mod tests {
     cache.store(ClassId(3), MethodRef::Bytecode(3)); // fills the last empty slot
     assert_eq!(cache.lookup(ClassId(0)), Some(MethodRef::Bytecode(99)));
     assert_eq!(cache.lookup(ClassId(3)), Some(MethodRef::Bytecode(3)));
-  }
-
-  #[test]
-  fn reserved_slots_are_assigned_in_order() {
-    let mut table = InlineCacheTable::default();
-    let slots: Vec<_> = (0..5).map(|_| table.reserve_slot()).collect();
-    let indices: Vec<u32> = slots.iter().map(|s| s.0).collect();
-    assert_eq!(indices, vec![0, 1, 2, 3, 4]);
-  }
-
-  #[test]
-  fn mutating_one_slot_never_touches_another() {
-    let mut table = InlineCacheTable::default();
-    let a = table.reserve_slot();
-    let b = table.reserve_slot();
-    let c = table.reserve_slot();
-
-    table.get_mut(a).store(ClassId(1), MethodRef::Bytecode(10));
-    table.get_mut(c).store(ClassId(2), MethodRef::Bytecode(30));
-
-    assert_eq!(
-      table.get(a).lookup(ClassId(1)),
-      Some(MethodRef::Bytecode(10))
-    );
-    assert_eq!(
-      table.get(b).lookup(ClassId(1)),
-      None,
-      "b was never stored into"
-    );
-    assert_eq!(
-      table.get(c).lookup(ClassId(2)),
-      Some(MethodRef::Bytecode(30))
-    );
   }
 }

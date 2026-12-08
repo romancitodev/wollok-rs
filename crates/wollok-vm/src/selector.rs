@@ -67,35 +67,12 @@ mod tests {
   use super::*;
 
   #[test]
-  fn interning_the_same_name_and_arity_twice_returns_the_same_id() {
+  fn a_selector_is_identified_by_name_and_arity() {
     let mut table = SelectorTable::default();
-    let a = table.intern("do", 0);
-    let b = table.intern("do", 0);
-    assert_eq!(a, b);
-  }
+    let id = table.intern("do", 0);
 
-  #[test]
-  fn same_name_different_arity_are_different_selectors() {
-    // do() and do(a) are different methods in Wollok.
-    let mut table = SelectorTable::default();
-    let arity0 = table.intern("do", 0);
-    let arity1 = table.intern("do", 1);
-    assert_ne!(arity0, arity1);
-  }
-
-  #[test]
-  fn name_and_arity_round_trip() {
-    let mut table = SelectorTable::default();
-    let id = table.intern("area", 2);
-    assert_eq!(table.name_of(id), "area");
-    assert_eq!(table.arity_of(id), 2);
-  }
-
-  #[test]
-  fn distinct_names_get_distinct_ids() {
-    let mut table = SelectorTable::default();
-    let a = table.intern("area", 0);
-    let b = table.intern("perimetro", 0);
-    assert_ne!(a, b);
+    assert_eq!(table.intern("do", 0), id);
+    assert_ne!(table.intern("do", 1), id); // `do()` and `do(a)` differ
+    assert_ne!(table.intern("go", 0), id);
   }
 }

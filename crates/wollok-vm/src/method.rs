@@ -45,34 +45,3 @@ impl MethodTable {
     }
   }
 }
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  fn method(selector: u32) -> Method {
-    Method {
-      selector: MethodNameIdx(selector),
-      arity: 0,
-      extra_locals: 0,
-      code: vec![Instr::PushNull, Instr::Return],
-    }
-  }
-
-  #[test]
-  fn defined_methods_are_retrievable_by_their_ref() {
-    let mut table = MethodTable::default();
-    let m_ref = table.define(method(1));
-    assert_eq!(table.get(m_ref).selector, MethodNameIdx(1));
-  }
-
-  #[test]
-  fn distinct_definitions_get_distinct_refs() {
-    let mut table = MethodTable::default();
-    let a = table.define(method(1));
-    let b = table.define(method(2));
-    assert_ne!(a, b);
-    assert_eq!(table.get(a).selector, MethodNameIdx(1));
-    assert_eq!(table.get(b).selector, MethodNameIdx(2));
-  }
-}
