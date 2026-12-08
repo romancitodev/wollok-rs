@@ -138,7 +138,7 @@ pub fn compile(
     let ctor = compile_ctor(item, info, &classes, &globals, &mut program)?;
 
     if info.id == OBJECT && !builtins.is_empty() {
-      object_vtable = vtable.clone();
+      object_vtable.clone_from(&vtable);
     }
 
     let class_id = program.classes.define(
