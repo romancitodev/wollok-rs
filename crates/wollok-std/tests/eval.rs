@@ -266,7 +266,6 @@ fn identifiers_may_start_like_a_literal() {
 }
 
 #[test]
-#[ignore = "bug: the parser rejects `else` on its own line"]
 fn else_may_start_on_the_next_line() {
   check(&[("if (false) { 1 }\nelse { 2 }", "2")]);
 }

@@ -248,7 +248,13 @@ impl Ast<'_> {
     self.expect_token(&T!(CloseParen));
 
     let then = self.parse_expr_or_block();
-    let otherwise = self.consume(&kw!(Else)).then(|| self.parse_expr_or_block());
+    let otherwise = if self.next_significant_is(&kw!(Else)) {
+      self.skip_trivia();
+      self.consume(&kw!(Else));
+      Some(self.parse_expr_or_block())
+    } else {
+      None
+    };
 
     Expr::If(ExprIf {
       condition,
