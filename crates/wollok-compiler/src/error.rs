@@ -5,6 +5,7 @@ pub enum CompileError {
   UndefinedName(String),
   DuplicateClass(String),
   MissingNative(String),
+  AssignToConst(String),
 }
 
 impl std::fmt::Display for CompileError {
@@ -14,6 +15,7 @@ impl std::fmt::Display for CompileError {
       CompileError::UndefinedName(name) => write!(f, "undefined name: {name}"),
       CompileError::DuplicateClass(name) => write!(f, "duplicate class: {name}"),
       CompileError::MissingNative(name) => write!(f, "missing native: {name}"),
+      CompileError::AssignToConst(name) => write!(f, "assign to const: {name}"),
     }
   }
 }

@@ -1,6 +1,6 @@
 //! Method bodies and expressions to bytecode.
 
-use hashbrown::HashMap;
+use hashbrown::{HashMap, HashSet};
 use wollok_ast::{
   ast::Stmt,
   expr::{Block, Expr},
@@ -34,6 +34,7 @@ pub(crate) struct MethodCompiler<'a> {
   globals: &'a HashMap<String, GlobalIdx>,
   current_class: Option<&'a ClassInfo>,
   pub(crate) locals: HashMap<String, SlotIdx>,
+  pub(crate) consts_slots: HashSet<SlotIdx>,
   pub(crate) next_slot: u32,
   pub(crate) code: Vec<Instr>,
 }
@@ -55,6 +56,7 @@ impl<'n> MethodCompiler<'n> {
       globals,
       current_class,
       locals: HashMap::default(),
+      consts_slots: HashSet::default(),
       next_slot,
       code: Vec::default(),
     }
@@ -128,6 +130,7 @@ impl MethodCompiler<'_> {
         Stmt::Item(Item::Const(c)) => {
           self.compile_expr(&c.expr)?;
           let slot = self.declare_local(c.name.clone());
+          self.consts_slots.insert(slot);
           self.emit(Instr::StoreLocal(slot));
           if i == last {
             self.emit(Instr::PushNull);
@@ -255,6 +258,9 @@ impl MethodCompiler<'_> {
     if matches!(*field.base, Expr::Self_) {
       self.compile_expr(right)?;
       if let Some(&slot) = self.locals.get(&field.name) {
+        if self.consts_slots.contains(&slot) {
+          return Err(CompileError::AssignToConst(field.name.clone()));
+        }
         self.emit(Instr::StoreLocal(slot));
         self.emit(Instr::LoadLocal(slot));
       } else if let Some(idx) = self.field_index(&field.name) {
