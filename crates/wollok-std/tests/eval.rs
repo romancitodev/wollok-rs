@@ -301,6 +301,16 @@ fn subclasses_see_inherited_fields() {
       new B().f()",
       "12",
     ),
+    // the parent's initializers run too
+    (
+      "class A { let x = 1 }
+      class B inherits A {
+        let y = 2
+        method f() { return x * 10 + y }
+      }
+      new B().f()",
+      "12",
+    ),
   ]);
 }
 
@@ -325,7 +335,7 @@ fn invalid_hierarchies_are_compile_errors() {
 }
 
 #[test]
-#[ignore = "todo: the constructor skips parent initializers"]
+#[ignore = "todo: inherited getters need the parent's vtable"]
 fn subclasses_run_parent_initializers() {
   check(&[(
     "class A { property x = 1 }

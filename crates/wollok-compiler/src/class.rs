@@ -18,7 +18,8 @@ use crate::{error::CompileError, expr::MethodCompiler};
 
 pub(crate) struct ClassInfo<'a> {
   pub(crate) id: ClassId,
-  pub(crate) fields: Vec<&'a str>,
+  /// Inherited first, each with its initializer.
+  pub(crate) fields: Vec<(&'a str, &'a Expr)>,
 }
 
 /// A `class` and a singleton `object` compile the same way (fields +
@@ -135,7 +136,7 @@ pub(crate) fn collect_classes_into<'a>(
       .unwrap_or_default();
 
     // Only taking the fields, not the methods.
-    fields.extend(item.fields().map(|(name, _)| name));
+    fields.extend(item.fields());
     classes.insert(
       name.to_owned(),
       ClassInfo {
@@ -214,9 +215,7 @@ impl ClassCompiler<'_> {
 
     let mut mc = MethodCompiler::new(self.program, self.classes, self.globals, Some(info), 0);
 
-    let first = info.fields.len() - item.fields().count();
-
-    for (idx, (_, init)) in (first..).zip(item.fields()) {
+    for (idx, (_, init)) in info.fields.iter().enumerate() {
       mc.compile_expr(init)?;
       mc.emit(Instr::StoreField(FieldIdx(u32::try_from(idx).unwrap())));
     }
@@ -247,7 +246,7 @@ pub fn compile_property(
   vtable: &mut HashMap<MethodNameIdx, MethodRef>,
 ) {
   let getter_intern = program.selectors.intern(&prop.name, 0);
-  let Some(idx) = info.fields.iter().position(|f| *f == prop.name) else {
+  let Some(idx) = info.fields.iter().position(|(f, _)| *f == prop.name) else {
     panic!("field not found: {}", prop.name);
   };
   let field = FieldIdx(u32::try_from(idx).unwrap());

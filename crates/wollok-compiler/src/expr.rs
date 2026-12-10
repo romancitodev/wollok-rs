@@ -87,7 +87,11 @@ impl MethodCompiler<'_> {
   }
 
   fn field_index(&self, name: &str) -> Option<u32> {
-    let idx = self.current_class?.fields.iter().position(|f| *f == name)?;
+    let idx = self
+      .current_class?
+      .fields
+      .iter()
+      .position(|(f, _)| *f == name)?;
     Some(u32::try_from(idx).unwrap())
   }
 
