@@ -46,7 +46,7 @@ fn lexical_error_exits_with_failure() {
   let output = run("lexical_error", "@");
 
   assert_eq!(output.status.code(), Some(1));
-  assert!(stdout(&output).is_empty());
+  assert_eq!(stdout(&output), Vec::<&str>::new());
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn compile_error_is_reported_and_nothing_runs() {
   let output = run("compile_error", "console.println(\"no\")\nnope");
 
   assert_eq!(output.status.code(), Some(1));
-  assert!(stdout(&output).is_empty());
+  assert_eq!(stdout(&output), Vec::<&str>::new());
   assert!(String::from_utf8_lossy(&output.stderr).contains("nope"));
 }
 
