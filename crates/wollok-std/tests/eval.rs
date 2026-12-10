@@ -280,6 +280,73 @@ fn a_string_is_its_own_to_string() {
   check(&[("\"hola\".toString()", "\"hola\"")]);
 }
 
+#[test]
+fn subclasses_see_inherited_fields() {
+  check(&[
+    // every class is declared before its parent, two levels deep
+    (
+      "class C inherits B { method f() { x = 5\nreturn x } }
+      class B inherits A {}
+      class A { let x = 1 }
+      new C().f()",
+      "5",
+    ),
+    // inherited and own fields get different slots
+    (
+      "class A { let x = 0 }
+      class B inherits A {
+        let y = 0
+        method f() { x = 1\ny = 2\nreturn x * 10 + y }
+      }
+      new B().f()",
+      "12",
+    ),
+  ]);
+}
+
+#[test]
+fn invalid_hierarchies_are_compile_errors() {
+  assert_eq!(
+    compile("class A inherits B {} class B inherits A {}")
+      .1
+      .err(),
+    Some(CompileError::Unsupported(
+      "cyclic class hierarchy".to_string()
+    )),
+  );
+  assert_eq!(
+    compile("class A inherits Nope {}").1.err(),
+    Some(CompileError::UndefinedName("Nope".to_string())),
+  );
+  assert!(matches!(
+    compile("class A {} class B {} class C inherits A, B {}").1,
+    Err(CompileError::Unsupported(_))
+  ));
+}
+
+#[test]
+#[ignore = "todo: the constructor skips parent initializers"]
+fn subclasses_run_parent_initializers() {
+  check(&[(
+    "class A { property x = 1 }
+    class B inherits A { property y = 2 }
+    const b = new B()
+    b.x() * 10 + b.y()",
+    "12",
+  )]);
+}
+
+#[test]
+#[ignore = "todo: the vtable only copies Object's methods"]
+fn subclasses_inherit_and_override_methods() {
+  check(&[(
+    "class A { method f() = 1\nmethod g() = 2 }
+    class B inherits A { override method g() = 3 }
+    new B().f() * 10 + new B().g()",
+    "13",
+  )]);
+}
+
 // Known bugs. Remove the `ignore` together with the fix.
 
 #[test]
