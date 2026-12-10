@@ -335,7 +335,6 @@ fn invalid_hierarchies_are_compile_errors() {
 }
 
 #[test]
-#[ignore = "todo: inherited getters need the parent's vtable"]
 fn subclasses_run_parent_initializers() {
   check(&[(
     "class A { property x = 1 }
@@ -347,7 +346,6 @@ fn subclasses_run_parent_initializers() {
 }
 
 #[test]
-#[ignore = "todo: the vtable only copies Object's methods"]
 fn subclasses_inherit_and_override_methods() {
   check(&[(
     "class A { method f() = 1\nmethod g() = 2 }
@@ -355,6 +353,53 @@ fn subclasses_inherit_and_override_methods() {
     new B().f() * 10 + new B().g()",
     "13",
   )]);
+}
+
+#[test]
+fn overrides_do_not_leak_to_parents_or_siblings() {
+  check(&[(
+    "class A { method f() = 1 }
+    class B inherits A { override method f() = 2 }
+    class C inherits A {}
+    new A().f() * 100 + new B().f() * 10 + new C().f()",
+    "121",
+  )]);
+}
+
+#[test]
+fn inherited_methods_dispatch_on_the_receiver() {
+  // `twice` lives in A, but its self send must reach B's override, even from C
+  check(&[(
+    "class C inherits B {}
+    class B inherits A { override method digit() = 2 }
+    class A {
+      method digit() = 1
+      method twice() = self.digit() * 11
+    }
+    new A().twice() * 100 + new C().twice()",
+    "1122",
+  )]);
+}
+
+#[test]
+fn a_method_overrides_an_inherited_property() {
+  check(&[(
+    "class A { property x = 1 }
+    class B inherits A { override method x() = 2 }
+    new B().x()",
+    "2",
+  )]);
+}
+
+#[test]
+#[should_panic(expected = "B does not understand #x=")]
+fn an_inherited_const_property_has_no_setter() {
+  eval(
+    "class A { const property x = 7 }
+    class B inherits A {}
+    const b = new B()
+    b.x = 2",
+  );
 }
 
 // Known bugs. Remove the `ignore` together with the fix.
@@ -390,4 +435,12 @@ fn deep_recursion_does_not_overflow() {
 #[test]
 fn reassigning_a_const_is_a_compile_error() {
   assert!(compile("const a = 1\na = 2").1.is_err());
+}
+
+#[test]
+#[ignore = "bug: only const locals are protected, a method can write a const field"]
+fn reassigning_a_const_field_is_a_compile_error() {
+  let src = "class A { const property x = 1 }
+    class B inherits A { method f() { x = 2 } }";
+  assert!(compile(src).1.is_err());
 }

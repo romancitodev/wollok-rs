@@ -25,9 +25,9 @@ use wollok_ast::{
 };
 use wollok_lexer::lexer::TokenStream;
 use wollok_vm::{
-  bytecode::{GlobalIdx, Instr},
+  bytecode::{GlobalIdx, Instr, MethodNameIdx},
   dispatch::MethodRef,
-  heap::classes::{self, OBJECT},
+  heap::classes,
   method::Method,
   native::NativeTable,
   program::Program,
@@ -109,7 +109,7 @@ pub fn compile(
 
   program.globals = u32::try_from(globals.len()).unwrap();
 
-  let mut object_vtable = HashMap::new();
+  let mut vtables = HashMap::<&str, HashMap<MethodNameIdx, MethodRef>>::new();
 
   let mut compiler = ClassCompiler {
     classes: &classes,
@@ -121,19 +121,21 @@ pub fn compile(
 
   for item in &class_like_items {
     let info = &classes[item.name()];
-    let vtable = compiler.compile_members(item, object_vtable.clone())?;
-    let ctor = compiler.compile_ctor(item)?;
+    let parent = item.parent()?.unwrap_or("Object");
 
-    if info.id == OBJECT && !builtins.is_empty() {
-      object_vtable.clone_from(&vtable);
-    }
+    let class_vtable = vtables.get(parent).cloned().unwrap_or_default();
+
+    let vtable = compiler.compile_members(item, class_vtable)?;
+    let ctor = compiler.compile_ctor(item)?;
 
     let class_id = compiler.program.classes.define(
       item.name().to_owned(),
       u32::try_from(info.fields.len()).unwrap(),
       ctor,
-      vtable,
+      vtable.clone(),
     );
+
+    vtables.insert(item.name(), vtable);
     debug_assert_eq!(
       class_id, info.id,
       "classes/objects must be compiled in the same order collect_classes_into assigned ids in"
