@@ -17,7 +17,7 @@ use crate::{
     Block, Expr, ExprAssign, ExprBinary, ExprCall, ExprCatch, ExprClosure, ExprField, ExprIf,
     ExprLit, ExprReturn, ExprTry, ExprTryBlock, ExprUnary,
   },
-  source::Ast,
+  source::{Ast, token_text},
 };
 
 impl Ast<'_> {
@@ -99,7 +99,7 @@ impl Ast<'_> {
       } else if self.check(&T!(Dot)) {
         // Field access: expr.field
         self.advance(); // consume the dot
-        let field_name = self.expect_match("Expected field name", |t| t.into_ident());
+        let field_name = self.expect_ident("Expected field name");
         expr = Expr::Field(ExprField {
           name: field_name,
           base: Box::new(expr),
@@ -135,21 +135,22 @@ impl Ast<'_> {
     self.skip_comments();
 
     match *token {
-      Token::Ident(ref ident) => {
+      Token::Ident => {
+        let ident = token_text(self.base, &token).to_owned();
         if self.consume(&T!(FatArrow)) {
           Expr::Closure(ExprClosure {
-            params: vec![ident.clone()],
+            params: vec![ident],
             body: self.parse_expr_or_block(),
           })
         } else {
           Expr::Field(ExprField {
-            name: ident.clone(),
+            name: ident,
             base: Box::new(Expr::Self_),
           })
         }
       }
       kw!(New) => {
-        let name = self.expect_match("Expected class name", |t| t.into_ident());
+        let name = self.expect_ident("Expected class name");
         let params = self.parse_params();
         Expr::Class(crate::expr::ExprClass { name, params })
       }
@@ -161,7 +162,7 @@ impl Ast<'_> {
           let block = self.parse_block();
           self.expect_token(&T!(CloseBrace));
           let catch = self.consume(&kw!(Catch)).then(|| {
-            let param = self.expect_match("Expected catch parameter", |t| t.into_ident());
+            let param = self.expect_ident("Expected catch parameter");
             self.expect_token(&T!(OpenBrace));
             let block = self.parse_block();
             self.expect_token(&T!(CloseBrace));
@@ -280,10 +281,11 @@ impl Ast<'_> {
   /// rolls back whatever this consumed.
   fn try_parse_closure_signature(&mut self) -> Option<Vec<String>> {
     let mut params = Vec::new();
+    let base = self.base;
 
     match self.try_match(|t| match t.token {
       T!(CloseParen) => Some(None),
-      Token::Ident(name) => Some(Some(name)),
+      Token::Ident => Some(Some(token_text(base, &t).to_owned())),
       _ => None,
     })? {
       None => return self.closure_signature_if_arrow_follows(params),
@@ -297,7 +299,7 @@ impl Ast<'_> {
         _ => None,
       })?;
       if has_next {
-        params.push(self.try_match(|t| t.token.into_ident())?);
+        params.push(self.try_ident()?);
       } else {
         break;
       }
@@ -324,7 +326,7 @@ impl Ast<'_> {
   }
 
   fn try_parse_arrow_params(&mut self) -> Option<Vec<String>> {
-    let mut params = vec![self.try_match(|t| t.token.into_ident())?];
+    let mut params = vec![self.try_ident()?];
     loop {
       let has_next = self.try_match(|t| match t.token {
         T!(Comma) => Some(true),
@@ -332,7 +334,7 @@ impl Ast<'_> {
         _ => None,
       })?;
       if has_next {
-        params.push(self.try_match(|t| t.token.into_ident())?);
+        params.push(self.try_ident()?);
       } else {
         return Some(params);
       }

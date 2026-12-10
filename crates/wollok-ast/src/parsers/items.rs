@@ -93,7 +93,7 @@ impl Ast<'_> {
       kw!(Const) => {
         trace!("Parsing const declaration");
         if self.consume(&kw!(Property)) {
-          let name = self.expect_match("Expected object identifier", |t| t.into_ident()); // Here we should expect the object ident.
+          let name = self.expect_ident("Expected object identifier"); // Here we should expect the object ident.
           self.expect_token(&T!(Equals));
           let expr = Box::new(self.parse_expr());
           debug!("Parsed const property '{}' with expression", name);
@@ -103,7 +103,7 @@ impl Ast<'_> {
             readonly: true,
           });
         }
-        let name = self.expect_match("Expected object identifier", |t| t.into_ident()); // Here we should expect the object ident.
+        let name = self.expect_ident("Expected object identifier"); // Here we should expect the object ident.
         self.expect_token(&T!(Equals));
         let expr = Box::new(self.parse_expr());
         debug!("Parsed const '{}' with expression", name);
@@ -111,7 +111,7 @@ impl Ast<'_> {
       }
       kw!(Let) => {
         trace!("Parsing let declaration");
-        let name = self.expect_match("Expected object identifier", |t| t.into_ident()); // Here we should expect the object ident.
+        let name = self.expect_ident("Expected object identifier"); // Here we should expect the object ident.
         self.expect_token(&T!(Equals));
         let expr = Box::new(self.parse_expr());
         debug!("Parsed let '{}' with expression", name);
@@ -119,7 +119,7 @@ impl Ast<'_> {
       }
       kw!(Property) => {
         trace!("Parsing property declaration");
-        let name = self.expect_match("Expected object identifier", |t| t.into_ident()); // Here we should expect the object ident.
+        let name = self.expect_ident("Expected object identifier"); // Here we should expect the object ident.
         self.expect_token(&T!(Equals));
         let expr = Box::new(self.parse_expr());
         debug!("Parsed property '{}' with expression", name);
@@ -165,7 +165,7 @@ impl Ast<'_> {
       self.advance(); // We force the operator to be consumed
       op.as_str().to_owned()
     } else {
-      self.expect_match("Expected method identifier", |t| t.into_ident())
+      self.expect_ident("Expected method identifier")
     };
 
     self.expect_token(&T!(OpenParen));
@@ -195,7 +195,7 @@ impl Ast<'_> {
   }
 
   pub(crate) fn parse_import(&mut self) -> Stmt {
-    let mut module = self.expect_match("Expected module name", |t| t.into_ident());
+    let mut module = self.expect_ident("Expected module name");
     let mut wildcard = false;
 
     while self.consume(&T!(Dot)) {
@@ -203,7 +203,7 @@ impl Ast<'_> {
         wildcard = true;
         break;
       }
-      let part = self.expect_match("Expected module path segment", |t| t.into_ident());
+      let part = self.expect_ident("Expected module path segment");
       module.push('.');
       module.push_str(&part);
     }
@@ -217,13 +217,13 @@ impl Ast<'_> {
     if !self.consume(keyword) {
       return None;
     }
-    let mut names = vec![self.expect_match("Expected identifier", |t| t.into_ident())];
+    let mut names = vec![self.expect_ident("Expected identifier")];
     while self.consume(&T!(Comma)) {
       if self.check(&T!(OpenBrace)) {
         let (span, _) = self.advance().unwrap().split();
         self.error_at(span, "Expected identifer, got , instead");
       }
-      names.push(self.expect_match("Expected identifier", |t| t.into_ident()));
+      names.push(self.expect_ident("Expected identifier"));
     }
     Some(names)
   }
@@ -231,7 +231,7 @@ impl Ast<'_> {
   /// Parses a class declaration with its body
   pub(crate) fn parse_class(&mut self, is_abstract: bool) -> Stmt {
     trace!("Starting class parsing");
-    let name = self.expect_match("Expected class identifier", |t| t.into_ident()); // Here we should expect the object ident.
+    let name = self.expect_ident("Expected class identifier"); // Here we should expect the object ident.
     debug!("Parsing class '{}'", name);
     let superclass = self.parse_name_list_after(&kw!(Inherits));
     let mixins = self.parse_name_list_after(&kw!(With));
@@ -258,7 +258,7 @@ impl Ast<'_> {
   /// Parses an object declaration with its body
   pub(crate) fn parse_object(&mut self) -> Stmt {
     trace!("Starting object parsing");
-    let name = self.expect_match("Expected object identifier", |t| t.into_ident()); // Here we should expect the object ident.
+    let name = self.expect_ident("Expected object identifier"); // Here we should expect the object ident.
     debug!("Parsing object '{}'", name);
     self.expect_token(&T!(OpenBrace)); // Here we should expect the `{`
     self.skip_trivia();
@@ -278,7 +278,7 @@ impl Ast<'_> {
   /// abstract ones — a mixin body parses like a class body).
   pub(crate) fn parse_mixin(&mut self) -> Stmt {
     trace!("Starting mixin parsing");
-    let name = self.expect_match("Expected mixin identifier", |t| t.into_ident());
+    let name = self.expect_ident("Expected mixin identifier");
     self.expect_token(&T!(OpenBrace));
     self.skip_trivia();
     let body = self.parse_class_body();

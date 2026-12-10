@@ -8,6 +8,19 @@ use wollok_lexer::{
 use ariadne::{Color, Label, Report, ReportBuilder, ReportKind, Source};
 use std::fmt;
 
+/// The text of a token. Tokens carry no text, it is cut from the source by
+/// the token's span.
+#[must_use]
+pub fn token_text<'a>(base: &'a str, token: &SpannedToken) -> &'a str {
+  &base[token.span.from..token.span.to]
+}
+
+/// The text of `token`, only when it is an identifier.
+#[must_use]
+pub fn ident_text(base: &str, token: &SpannedToken) -> Option<String> {
+  (token.token == Token::Ident).then(|| token_text(base, token).to_owned())
+}
+
 #[derive(Debug)]
 pub struct Ast<'a> {
   pub base: &'a str,
@@ -149,6 +162,18 @@ impl<'i> Ast<'i> {
     predicate(first)
   }
 
+  /// An identifier token, with its text cut from the source.
+  pub fn expect_ident(&mut self, msg: impl fmt::Display + Clone) -> String {
+    let base = self.base;
+    self.expect_match(msg, |t| ident_text(base, &t))
+  }
+
+  /// Soft-failing counterpart to `expect_ident`.
+  pub fn try_ident(&mut self) -> Option<String> {
+    let base = self.base;
+    self.try_match(|t| ident_text(base, &t))
+  }
+
   pub fn expect_token(&mut self, token: &Token) -> SpannedToken {
     let fetched = self.expect_msg(format!("Expected {token:?}"));
     if fetched == *token {
@@ -277,7 +302,7 @@ impl<'i> Ast<'i> {
   pub fn parse_identifier_list(&mut self, terminator: &Token) -> Vec<crate::item::Ident> {
     self.parse_separated_list(
       |parser| {
-        let name = parser.expect_match("Expected identifier", |t| t.into_ident());
+        let name = parser.expect_ident("Expected identifier");
         crate::item::Ident { name }
       },
       &T!(Comma),

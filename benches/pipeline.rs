@@ -22,14 +22,14 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
   c.bench_function(&format!("parse/{name}"), |b| {
     b.iter(|| {
       let tokens = TokenStream::new(black_box(&src));
-      black_box(Scope::from_tokens(name, tokens).expect("lexical error"))
+      black_box(Scope::from_tokens(&src, tokens).expect("lexical error"))
     });
   });
 
   c.bench_function(&format!("parse+compile/{name}"), |b| {
     b.iter(|| {
       let tokens = TokenStream::new(black_box(&src));
-      let scope = Scope::from_tokens(name, tokens).expect("lexical error");
+      let scope = Scope::from_tokens(&src, tokens).expect("lexical error");
       let mut vm = Vm::new();
       wollok_std::install(&mut vm);
       black_box(
@@ -41,7 +41,7 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
   c.bench_function(&format!("parse+compile+run/{name}"), |b| {
     b.iter(|| {
       let tokens = TokenStream::new(black_box(&src));
-      let scope = Scope::from_tokens(name, tokens).expect("lexical error");
+      let scope = Scope::from_tokens(&src, tokens).expect("lexical error");
       let mut vm = Vm::new();
       wollok_std::install(&mut vm);
       let compiled =
@@ -52,7 +52,7 @@ fn bench_fixture(c: &mut Criterion, name: &str) {
   });
 
   c.bench_function(&format!("run/{name}"), |b| {
-    let scope = Scope::from_tokens(name, TokenStream::new(&src)).expect("lexical error");
+    let scope = Scope::from_tokens(&src, TokenStream::new(&src)).expect("lexical error");
     let mut vm = Vm::new();
     wollok_std::install(&mut vm);
     let compiled = wollok_compiler::compile(&scope, &vm.builtin_sources, &vm.natives)
@@ -90,7 +90,7 @@ fn bench_parse_scaling(c: &mut Criterion) {
       group.bench_function(format!("parse/{fx}/{copies}"), |b| {
         b.iter(|| {
           let tokens = TokenStream::new(black_box(&src));
-          black_box(Scope::from_tokens("scaling", tokens).expect("lexical error"))
+          black_box(Scope::from_tokens(&src, tokens).expect("lexical error"))
         });
       });
     }

@@ -24,7 +24,7 @@ fn main() -> ExitCode {
     info!("Processing test file");
 
     let token_stream = wollok_lexer::lexer::TokenStream::new(&content);
-    match wollok_ast::ast::Scope::from_tokens("example.wlk", token_stream) {
+    match wollok_ast::ast::Scope::from_tokens(&content, token_stream) {
       Ok(_) => info!("AST parsing completed"),
       Err(err) => {
         eprintln!("{err}");

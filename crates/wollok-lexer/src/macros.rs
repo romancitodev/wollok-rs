@@ -3,21 +3,9 @@ use crate::token::Literal;
 #[macro_export]
 #[doc(hidden)]
 macro_rules! ident {
-    (@expr $i:expr) => {
-      $crate::token::Token::Ident($i)
-    };
-    (@raw $i:ident) => {
-        String::from(stringify!($i))
-    };
-    (@raw $i:literal) => {
-      String::from($i)
-    };
-    ($i:ident) => {
-      $crate::token::Token::Ident(ident!(@raw $i))
-    };
-    ($i:literal) => {
-      $crate::token::Token::Ident(ident!(@raw $i))
-    };
+  () => {
+    $crate::token::Token::Ident
+  };
 }
 
 #[doc(inline)]

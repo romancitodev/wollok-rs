@@ -68,7 +68,7 @@ pub fn compile(
   // parsed first so their objects come before the user's own.
 
   let builtins_src = builtins.join("\n");
-  let builtins_scope = Scope::from_tokens("<builtins>", TokenStream::new(&builtins_src))
+  let builtins_scope = Scope::from_tokens(&builtins_src, TokenStream::new(&builtins_src))
     .expect("lexical error in builtins");
   let scope: Vec<Stmt> = builtins_scope.iter().chain(scope.iter()).cloned().collect();
 

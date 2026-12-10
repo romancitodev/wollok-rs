@@ -95,28 +95,17 @@ impl PartialEq<Token> for SpannedToken {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
   Comment,                  // the text is `src[span]`
-  Ident(String),            // key
+  Ident,                    // the text is `src[span]`
   Punctuation(Punctuation), // punctuation
   Literal(Literal),         // values
   Keyword(Keyword),         // for meta-programming
-}
-
-impl Token {
-  #[must_use]
-  pub fn into_ident(&self) -> Option<String> {
-    if let Self::Ident(ident) = self {
-      Some(ident.clone())
-    } else {
-      None
-    }
-  }
 }
 
 impl fmt::Display for Token {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
       Token::Comment => write!(f, "//"),
-      Token::Ident(ident) => write!(f, "{ident}"),
+      Token::Ident => write!(f, "<ident>"),
       Token::Punctuation(punct) => write!(f, "{punct}"),
       Token::Literal(lit) => write!(f, "{lit}"),
       Token::Keyword(keyword) => write!(f, "{keyword}"),

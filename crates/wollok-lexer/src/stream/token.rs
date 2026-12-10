@@ -228,7 +228,7 @@ fn classify(word: &str) -> Token {
     "with" => Keyword::With,
     "catch" => Keyword::Catch,
     "native" => Keyword::Native,
-    _ => return Token::Ident(word.to_owned()),
+    _ => return Token::Ident,
   };
   Token::Keyword(keyword)
 }
@@ -246,68 +246,96 @@ mod tests {
     TokenStream::new(src).collect_all().unwrap()
   }
 
+  /// The text of every identifier: tokens carry none, it is cut by the span.
+  fn words<'a>(src: &'a str, tokens: &[SpannedToken]) -> Vec<&'a str> {
+    tokens
+      .iter()
+      .filter(|t| t.token == ident!())
+      .map(|t| &src[t.span.from..t.span.to])
+      .collect()
+  }
+
   #[test]
   fn a_whole_program() {
-    let tokens = lex2(
-      "import trenes.*
+    let src = "import trenes.*
 
 class Deposito {
   const formaciones = []
   method agregarFormacion(unTren) { formaciones.add(unTren) }
   method vagonesMasPesados() { return formaciones.map({ tren => tren.vagonMasPesado() }) }
 }
-",
+";
+    let tokens = lex2(src);
+
+    assert_eq!(
+      words(src, &tokens),
+      [
+        "trenes",
+        "Deposito",
+        "formaciones",
+        "agregarFormacion",
+        "unTren",
+        "formaciones",
+        "add",
+        "unTren",
+        "vagonesMasPesados",
+        "formaciones",
+        "map",
+        "tren",
+        "tren",
+        "vagonMasPesado",
+      ]
     );
 
     assert_eq!(
       tokens,
       vec![
         kw!(Import),
-        ident!("trenes"),
+        ident!(),
         T!(Dot),
         T!(Multiply),
         T!(Newline),
         T!(Newline),
         kw!(Class),
-        ident!("Deposito"),
+        ident!(),
         T![OpenBrace],
         T![Newline],
         kw!(Const),
-        ident!("formaciones"),
+        ident!(),
         T![Equals],
         T![OpenSquareBracket],
         T![CloseSquareBracket],
         T![Newline],
         kw!(Method),
-        ident!("agregarFormacion"),
+        ident!(),
         T![OpenParen],
-        ident!("unTren"),
+        ident!(),
         T![CloseParen],
         T![OpenBrace],
-        ident!("formaciones"),
+        ident!(),
         T![Dot],
-        ident!("add"),
+        ident!(),
         T![OpenParen],
-        ident!("unTren"),
+        ident!(),
         T![CloseParen],
         T![CloseBrace],
         T![Newline],
         kw!(Method),
-        ident!("vagonesMasPesados"),
+        ident!(),
         T![OpenParen],
         T![CloseParen],
         T![OpenBrace],
         kw![Return],
-        ident!("formaciones"),
+        ident!(),
         T![Dot],
-        ident!("map"),
+        ident!(),
         T![OpenParen],
         T![OpenBrace],
-        ident!("tren"),
+        ident!(),
         T![FatArrow],
-        ident!("tren"),
+        ident!(),
         T![Dot],
-        ident!("vagonMasPesado"),
+        ident!(),
         T![OpenParen],
         T![CloseParen],
         T![CloseBrace],
@@ -326,11 +354,11 @@ class Deposito {
       lex2("object dummy {\r\n\tconst age = 42 }"),
       vec![
         kw!(Object),
-        ident!("dummy"),
+        ident!(),
         T!(OpenBrace),
         T!(Newline),
         kw!(Const),
-        ident!("age"),
+        ident!(),
         T!(Equals),
         lit!(42),
         T!(CloseBrace)
@@ -345,7 +373,7 @@ class Deposito {
       vec![
         lit!(5),
         T!(Dot),
-        ident!("foo"),
+        ident!(),
         T!(OpenParen),
         T!(CloseParen),
         lit!(5.5),
@@ -366,10 +394,10 @@ class Deposito {
         T!(And),
         T!(Or),
         T!(Pow),
-        ident!("a"),
+        ident!(),
         T!(Equals),
-        ident!("b"),
-        ident!("a"),
+        ident!(),
+        ident!(),
         T!(Minus),
         lit!(1),
       ]
@@ -383,7 +411,7 @@ class Deposito {
     assert_eq!(
       tokens,
       vec![
-        ident!("x"),
+        ident!(),
         cmt!(),
         T!(Newline),
         cmt!(),
@@ -404,37 +432,37 @@ class Deposito {
 
   #[test]
   fn keywords_need_a_word_boundary() {
-    assert_eq!(
-      lex2("self selfie true trueValue null nullable"),
-      vec![
-        kw!(This),
-        ident!("selfie"),
-        lit!(true),
-        ident!("trueValue"),
-        lit!(Null),
-        ident!("nullable"),
-      ]
-    );
-  }
-  #[test]
-  fn an_identifier_may_start_like_a_literal() {
-    let tokens = lex2("trueValue falsey nullable");
-    let tokens: Vec<_> = tokens.iter().map(|t| t.token.clone()).collect();
+    let src = "self selfie true trueValue null nullable";
+    let tokens = lex2(src);
     assert_eq!(
       tokens,
-      [
-        Token::Ident("trueValue".into()),
-        Token::Ident("falsey".into()),
-        Token::Ident("nullable".into()),
+      vec![
+        kw!(This),
+        ident!(),
+        lit!(true),
+        ident!(),
+        lit!(Null),
+        ident!(),
       ]
     );
+    assert_eq!(words(src, &tokens), ["selfie", "trueValue", "nullable"]);
+  }
+
+  #[test]
+  fn an_identifier_may_start_like_a_literal() {
+    let src = "trueValue falsey nullable";
+    let tokens = lex2(src);
+    assert_eq!(tokens, vec![ident!(), ident!(), ident!()]);
+    assert_eq!(words(src, &tokens), ["trueValue", "falsey", "nullable"]);
   }
 
   #[test]
   fn spans_are_byte_offsets() {
     // `ñ` is two bytes, so `b` starts at 3 and not at 2
-    let tokens = lex2("ñ b");
+    let src = "ñ b";
+    let tokens = lex2(src);
     assert_eq!(spans(&tokens), [(0, 2), (3, 4)]);
+    assert_eq!(words(src, &tokens), ["ñ", "b"]);
   }
 
   #[test]
@@ -457,12 +485,7 @@ class Deposito {
     let tokens: Vec<_> = lexed.tokens.iter().map(|t| t.token.clone()).collect();
     assert_eq!(
       tokens,
-      [
-        Token::Ident("a".into()),
-        Token::Ident("b".into()),
-        T!(Newline),
-        Token::Ident("c".into()),
-      ]
+      [Token::Ident, Token::Ident, T!(Newline), Token::Ident,]
     );
 
     // each error covers the whole skipped region
