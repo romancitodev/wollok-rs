@@ -45,7 +45,6 @@ impl<'a> ClassLike<'a> {
     matches!(self, ClassLike::Object(_))
   }
 
-  #[expect(dead_code)] // It will be used to sort by inheritance depth
   pub(crate) fn parent(&self) -> Result<Option<&str>, CompileError> {
     let Self::Class(c) = self else {
       return Ok(None);
@@ -76,17 +75,20 @@ pub(crate) fn collect_classes_into(
     if classes.contains_key(name) {
       return Err(CompileError::DuplicateClass(name.to_string()));
     }
+
+    // Collecting the parent fields before adding the current class's fields
+    let mut fields = item
+      .parent()?
+      .map(|p| classes[p].fields.clone())
+      .unwrap_or_default();
+
     // Only taking the fields, not the methods.
-    let fields = item
-      .body()
-      .iter()
-      .filter_map(|i| match i {
-        Item::Const(c) => Some(c.name.clone()),
-        Item::Let(l) => Some(l.name.clone()),
-        Item::Property(p) => Some(p.name.clone()),
-        _ => None,
-      })
-      .collect();
+    fields.extend(item.body().iter().filter_map(|i| match i {
+      Item::Const(c) => Some(c.name.clone()),
+      Item::Let(l) => Some(l.name.clone()),
+      Item::Property(p) => Some(p.name.clone()),
+      _ => None,
+    }));
     classes.insert(
       name.to_owned(),
       ClassInfo {
