@@ -138,16 +138,20 @@ impl<'i> Ast<'i> {
     msg: impl fmt::Display + Clone,
     predicate: impl Fn(SpannedToken) -> Option<T>,
   ) -> T {
-    let expected_err = format!("Expected {msg}");
-    let first = self.expect_msg(&expected_err);
+    // The messages are only built on failure: this runs for every name.
+    let first = self
+      .next_token()
+      .unwrap_or_else(|| self.error_in_place(format!("Unexpected EOF. Expected {msg}")));
 
     let span = first.span;
-    let unexpected_err = format!("Unexpected token: {first:?}");
+    let shown = first.clone();
 
     if let Some(t) = predicate(first) {
       self.last_offset = span.to;
       t
     } else {
+      let expected_err = format!("Expected {msg}");
+      let unexpected_err = format!("Unexpected token: {shown:?}");
       self.error_build(
         span,
         |b| {
@@ -182,7 +186,9 @@ impl<'i> Ast<'i> {
   }
 
   pub fn expect_token(&mut self, token: &Token) -> SpannedToken {
-    let fetched = self.expect_msg(format!("Expected {token:?}"));
+    let fetched = self
+      .next_token()
+      .unwrap_or_else(|| self.error_in_place(format!("Unexpected EOF. Expected {token:?}")));
     if fetched == *token {
       return fetched;
     }
