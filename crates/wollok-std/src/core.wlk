@@ -35,6 +35,11 @@ class Array inherits Object {
   native method add(element)
 }
 
+
+class Float inherits Number {
+}
+
+
 object console {
   native method println(obj)
 }
