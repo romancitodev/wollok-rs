@@ -72,7 +72,7 @@ pub fn compile(
     .expect("lexical error in builtins");
   let scope: Vec<Stmt> = builtins_scope.iter().chain(scope.iter()).cloned().collect();
 
-  let class_like_items: Vec<ClassLike> = scope
+  let mut class_like_items: Vec<ClassLike> = scope
     .iter()
     .filter_map(|stmt| match stmt {
       Stmt::Item(Item::Class(class)) => Some(ClassLike::Class(class)),
@@ -80,6 +80,28 @@ pub fn compile(
       _ => None,
     })
     .collect();
+
+  let by_name: HashMap<&str, &ClassLike> = class_like_items.iter().map(|c| (c.name(), c)).collect();
+  let mut depths = HashMap::new();
+  for item in &class_like_items {
+    let mut cur = item;
+    let mut depth = 0;
+    while cur.name() != "Object" {
+      depth += 1;
+      if depth > by_name.len() {
+        return Err(CompileError::Unsupported(
+          "cyclic class hierarchy".to_string(),
+        ));
+      }
+      let Some(parent) = cur.parent()? else { break }; // implicit object.
+      cur = by_name
+        .get(parent)
+        .ok_or_else(|| CompileError::UndefinedName(parent.to_string()))?;
+    }
+    depths.insert(item.name(), depth);
+  }
+  drop(by_name);
+  class_like_items.sort_by_key(|c| depths[c.name()]);
 
   let mut program = Program::default();
   let mut classes = HashMap::new();
