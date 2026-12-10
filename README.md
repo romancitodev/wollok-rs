@@ -140,7 +140,7 @@ El detalle está en [`docs/backlog.md`](docs/backlog.md).
 
 **Septiembre de 2026.** Terminé de cubrir la sintaxis en el parser. Armé la VM (heap, inline cache de 4 entradas, intérprete), el compilador, `console` y los primeros benchmarks.
 
-**Diciembre de 2026.** Arrays, `core.wlk` como biblioteca base, operadores como nombres de método y varios arreglos en el lexer y el parser. El compilador ya no necesita una VM para compilar. Los métodos nativos ahora se registran por clase, se enlazan al compilar y se escriben con una proc macro.
+**Diciembre de 2026.** Arrays, `core.wlk` como biblioteca base, operadores como nombres de método y varios arreglos en el lexer y el parser. El compilador ya no necesita una VM para compilar. Los métodos nativos ahora se registran por clase, se enlazan al compilar y se escriben con una proc macro. Reescribí el lexer a mano, sin winnow: sigue leyendo después de un error y es unas 100 veces más rápido (ver [rendimiento](#-rendimiento)).
 
 Algunas decisiones que tomé en el camino:
 
@@ -159,7 +159,34 @@ Comparé contra `wollok run` (wollok-ts) con dos programas chicos, escritos en c
 
 No es una comparación justa. Casi todo ese segundo es Node arrancando, y wollok-ts implementa el lenguaje completo mientras que esto implementa una parte. Por ahora mide cuánto tarda en arrancar cada uno.
 
-Los benchmarks sí me sirvieron para encontrar problemas propios. El lexer capturaba un backtrace entero cada vez que un intento de match fallaba, que en un parser con backtracking pasa todo el tiempo. Arreglarlo lo hizo unas 36 veces más rápido. Sigue siendo la parte más lenta del front-end y está anotado para reescribir.
+Los benchmarks sí me sirvieron para encontrar problemas propios. El lexer capturaba un backtrace entero cada vez que un intento de match fallaba, que en un parser con backtracking pasa todo el tiempo. Arreglarlo lo hizo unas 36 veces más rápido.
+
+### Lexer y parser
+
+Después reescribí el lexer a mano (antes usaba [winnow](https://github.com/winnow-rs/winnow)) y perfilé el parser con `cargo flamegraph`. Medí con [criterion](https://github.com/bheisler/criterion.rs) (`benches/pipeline.rs`) sobre las fixtures `mensajes` y `optional` repetidas 42 veces (36 KB y 29 KB):
+
+| Etapa                 | Antes (winnow)         | Ahora                      |
+| --------------------- | ---------------------- | -------------------------- |
+| Lexer, `mensajes` ×42 | 21,9 ms (1,6 MiB/s)    | ~0,21 ms (~160 MiB/s)      |
+| Lexer, `optional` ×42 | 23,0 ms (1,2 MiB/s)    | ~0,22 ms (~125 MiB/s)      |
+| Parser, `mensajes` ×42 | más de 22 ms          | ~1,6 ms (~21 MiB/s)        |
+| Parser, `optional` ×42 | más de 22 ms          | ~1,6 ms (~17 MiB/s)        |
+
+El lexer quedó unas 100 veces más rápido. "Parser" incluye al lexer, porque el benchmark mide texto a AST: con winnow solo el lexer ya tardaba esos 22 ms, así que el parseo completo costaba más que eso. De ahí en adelante, la mejora del parser en sí (de ~3,4 ms a ~1,6 ms) es la que se puede medir limpia.
+
+Lo que explicó cada salto:
+
+- **Lexer a mano.** Despacha por el primer carácter y lee la palabra entera antes de clasificarla, en vez de probar un parser tras otro. Además, el texto de los comentarios dejó de copiarse: los tokens no llevan texto, se corta del fuente con el span. Esto último fue lo que más pesó, porque las fixtures tienen muchos comentarios.
+- **Mensajes de error perezosos.** El parser armaba dos `format!` (uno con `Debug` del token) en cada llamada a `expect_match` y `expect_token`, antes de saber si había error. El flamegraph los mostró en el 43 % del tiempo de parseo. Construirlos solo al fallar bajó el parseo casi a la mitad.
+- **Mirar el siguiente token sin clonarlo.** Ganó poco (entre 1 y 6 %).
+
+Lo que **no** importó: el backtracking del parser (`optional`), las alocaciones de nombres y `tracing`. Hoy el lexer es alrededor del 20 % del parseo y lo que más pesa es el asignador de memoria, por los `Box` y `Vec` del AST.
+
+Son números de una sola máquina (Windows) y varían entre un 15 y un 30 % de una sesión a otra, así que tomalos como órdenes de magnitud. Para repetirlos:
+
+```bash
+cargo bench --bench pipeline -- 'parse_scaling/(lex|parse)'
+```
 
 ## 🏗️ Arquitectura
 
