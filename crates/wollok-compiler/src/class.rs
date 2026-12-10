@@ -19,7 +19,14 @@ use crate::{error::CompileError, expr::MethodCompiler};
 pub(crate) struct ClassInfo<'a> {
   pub(crate) id: ClassId,
   /// Inherited first, each with its initializer.
-  pub(crate) fields: Vec<(&'a str, &'a Expr)>,
+  pub(crate) fields: Vec<Field<'a>>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Field<'f> {
+  pub(crate) name: &'f str,
+  pub(crate) init: &'f Expr,
+  pub(crate) is_const: bool,
 }
 
 /// A `class` and a singleton `object` compile the same way (fields +
@@ -45,11 +52,23 @@ impl<'a> ClassLike<'a> {
     }
   }
 
-  pub(crate) fn fields(&self) -> impl Iterator<Item = (&'a str, &'a Expr)> {
+  pub(crate) fn fields(&self) -> impl Iterator<Item = Field<'a>> {
     self.body().iter().filter_map(|member| match member {
-      Item::Const(c) => Some((c.name.as_str(), &*c.expr)),
-      Item::Let(l) => Some((l.name.as_str(), &*l.expr)),
-      Item::Property(p) => Some((p.name.as_str(), &*p.expr)),
+      Item::Const(c) => Some(Field {
+        name: c.name.as_str(),
+        init: &c.expr,
+        is_const: true,
+      }),
+      Item::Let(l) => Some(Field {
+        name: l.name.as_str(),
+        init: &l.expr,
+        is_const: false,
+      }),
+      Item::Property(p) => Some(Field {
+        name: p.name.as_str(),
+        init: &p.expr,
+        is_const: p.readonly,
+      }),
       _ => None,
     })
   }
@@ -215,8 +234,8 @@ impl ClassCompiler<'_> {
 
     let mut mc = MethodCompiler::new(self.program, self.classes, self.globals, Some(info), 0);
 
-    for (idx, (_, init)) in info.fields.iter().enumerate() {
-      mc.compile_expr(init)?;
+    for (idx, field) in info.fields.iter().enumerate() {
+      mc.compile_expr(field.init)?;
       mc.emit(Instr::StoreField(FieldIdx(u32::try_from(idx).unwrap())));
     }
     mc.emit(Instr::PushNull);
@@ -246,7 +265,7 @@ pub fn compile_property(
   vtable: &mut HashMap<MethodNameIdx, MethodRef>,
 ) {
   let getter_intern = program.selectors.intern(&prop.name, 0);
-  let Some(idx) = info.fields.iter().position(|(f, _)| *f == prop.name) else {
+  let Some(idx) = info.fields.iter().position(|f| *f.name == prop.name) else {
     panic!("field not found: {}", prop.name);
   };
   let field = FieldIdx(u32::try_from(idx).unwrap());

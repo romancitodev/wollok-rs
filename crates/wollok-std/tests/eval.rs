@@ -438,7 +438,6 @@ fn reassigning_a_const_is_a_compile_error() {
 }
 
 #[test]
-#[ignore = "bug: only const locals are protected, a method can write a const field"]
 fn reassigning_a_const_field_is_a_compile_error() {
   let src = "class A { const property x = 1 }
     class B inherits A { method f() { x = 2 } }";

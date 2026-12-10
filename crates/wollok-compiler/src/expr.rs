@@ -91,7 +91,7 @@ impl MethodCompiler<'_> {
       .current_class?
       .fields
       .iter()
-      .position(|(f, _)| *f == name)?;
+      .position(|f| f.name == name)?;
     Some(u32::try_from(idx).unwrap())
   }
 
@@ -268,6 +268,12 @@ impl MethodCompiler<'_> {
         self.emit(Instr::StoreLocal(slot));
         self.emit(Instr::LoadLocal(slot));
       } else if let Some(idx) = self.field_index(&field.name) {
+        if self
+          .current_class
+          .is_some_and(|c| c.fields[idx as usize].is_const)
+        {
+          return Err(CompileError::AssignToConst(field.name.clone()));
+        }
         self.emit(Instr::StoreField(FieldIdx(idx)));
         self.emit(Instr::LoadField(FieldIdx(idx)));
       } else {
