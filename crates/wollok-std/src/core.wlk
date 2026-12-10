@@ -2,6 +2,9 @@
 
 class Object {
   native method toString()
+
+  native method ==(other)
+  method !=(other) = !(self == other)
 }
 
 class Number inherits Object {
@@ -14,24 +17,22 @@ class Number inherits Object {
   native method <=(other)
   native method >(other)
   native method >=(other)
-  native method ==(other)
-  native method !=(other)
-  native method toString()
+  override native method toString()
 }
 
 class Boolean inherits Object {
   native method negate()
-  native method toString()
+  override native method toString()
 }
 
 class String inherits Object {
+  override native method toString()
   native method +(other)
-  native method toString()
 }
 
 class Array inherits Object {
+  override native method toString()
   native method add(element)
-  native method toString()
 }
 
 object console {

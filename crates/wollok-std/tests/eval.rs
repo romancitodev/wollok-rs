@@ -240,6 +240,39 @@ fn compile_errors() {
 
   let (_, native) = compile("class A { native method fly() }");
   assert!(matches!(native, Err(CompileError::MissingNative(_))));
+
+  // `override native` links exactly like `native`: no Rust function, no compile
+  assert_eq!(
+    compile("class A { override native method fly() }").1.err(),
+    Some(CompileError::MissingNative("A.fly/0".to_string())),
+  );
+}
+
+#[test]
+fn equality_comes_from_object() {
+  check(&[
+    // an object equals itself and nothing else
+    ("class Ave {}\nconst a = new Ave()\na == a", "true"),
+    (
+      "class Ave {}\nconst a = new Ave()\nconst b = new Ave()\na == b",
+      "false",
+    ),
+    (
+      "class Ave {}\nconst a = new Ave()\nconst b = new Ave()\na != b",
+      "true",
+    ),
+    // `!=` asks `==`, so a user `==` also decides `!=`
+    (
+      "class Siempre { method ==(other) = true }\nnew Siempre() == 5",
+      "true",
+    ),
+    (
+      "class Siempre { method ==(other) = true }\nnew Siempre() != new Siempre()",
+      "false",
+    ),
+    // a primitive never equals an object
+    ("class Ave {}\n5 == new Ave()", "false"),
+  ]);
 }
 
 #[test]
@@ -250,7 +283,6 @@ fn a_string_is_its_own_to_string() {
 // Known bugs. Remove the `ignore` together with the fix.
 
 #[test]
-#[ignore = "bug: String and Boolean have no `==`"]
 fn strings_and_booleans_compare_by_value() {
   check(&[("\"a\" == \"a\"", "true"), ("true == false", "false")]);
 }
@@ -280,7 +312,6 @@ fn deep_recursion_does_not_overflow() {
 }
 
 #[test]
-#[ignore = "bug: a `const` can be reassigned"]
 fn reassigning_a_const_is_a_compile_error() {
   assert!(compile("const a = 1\na = 2").1.is_err());
 }

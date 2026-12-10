@@ -8,6 +8,11 @@ pub struct Object;
 
 #[wollok::class("Object")]
 impl Object {
+  #[method(name = "==")]
+  fn eq(this: Value, other: Value) -> bool {
+    this == other
+  }
+
   #[method]
   fn to_string(vm: &mut Vm, program: &Program, this: Value) -> Value {
     let obj = this
