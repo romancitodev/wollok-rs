@@ -112,7 +112,7 @@ pub fn compile(
         }
       };
       if let Item::PrefixedMethod(prefixed) = member
-        && prefixed.prefix == Prefix::Native
+        && matches!(prefixed.prefix, Prefix::Native | Prefix::OverrideNative)
       {
         link_native(
           item.name(),

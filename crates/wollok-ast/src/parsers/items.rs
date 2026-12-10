@@ -22,10 +22,23 @@ use crate::{
 };
 
 impl Ast<'_> {
+  fn parse_native(&mut self) -> ItemMethod {
+    info!("Entering on native method");
+    self.expect_token(&kw!(Method));
+    ItemMethod {
+      signature: self.parse_method_signature(),
+      body: None,
+      inline: false,
+    }
+  }
+
   fn parse_override(&mut self) -> (Item, Prefix) {
     if self.consume(&kw!(Fallible)) {
       info!("Entering on fallible method");
       (self.parse_item(), Prefix::OverrideFallible)
+    } else if self.consume(&kw!(Native)) {
+      info!("Entering on native method");
+      (Item::Method(self.parse_native()), Prefix::OverrideNative)
     } else {
       (self.parse_item(), Prefix::Override)
     }
@@ -62,15 +75,9 @@ impl Ast<'_> {
       })
     } else if self.consume(&kw!(Native)) {
       info!("Entering on native method");
-      self.expect_token(&kw!(Method));
-      let signature = self.parse_method_signature();
       Item::PrefixedMethod(ItemPrefixedMethod {
         prefix: Prefix::Native,
-        method: ItemMethod {
-          signature,
-          body: None,
-          inline: false,
-        },
+        method: self.parse_native(),
       })
     } else {
       self.parse_item()

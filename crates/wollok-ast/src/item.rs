@@ -64,6 +64,7 @@ pub enum Prefix {
   OverrideFallible,
   Abstract,
   Native,
+  OverrideNative,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -310,6 +311,7 @@ impl Display for ItemPrefixedMethod {
       Prefix::OverrideFallible => write!(f, "{}", "override fallible ".magenta()),
       Prefix::Abstract => write!(f, "{}", "abstract ".magenta()),
       Prefix::Native => write!(f, "{}", "native ".magenta()),
+      Prefix::OverrideNative => write!(f, "{}", "override native ".magenta()),
     }?;
     write!(f, "{}", self.method)
   }

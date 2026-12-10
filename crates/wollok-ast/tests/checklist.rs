@@ -4,7 +4,7 @@
 
 use wollok_ast::{
   ast::{Scope, Stmt},
-  item::{Item, ItemClass},
+  item::{Item, ItemClass, ItemPrefixedMethod, Prefix},
 };
 use wollok_lexer::lexer::TokenStream;
 
@@ -16,6 +16,13 @@ fn parse_class(input: &str) -> ItemClass {
   match parse(input).first() {
     Some(Stmt::Item(Item::Class(class))) => class.clone(),
     other => panic!("expected a class, got {other:?}"),
+  }
+}
+
+fn prefixed(class: &ItemClass, index: usize) -> &ItemPrefixedMethod {
+  match &class.body[index] {
+    Item::PrefixedMethod(method) => method,
+    other => panic!("expected a prefixed method at {index}, got {other:?}"),
   }
 }
 
@@ -48,6 +55,29 @@ fn abstract_methods() {
 #[test]
 fn fallible_methods() {
   parse("class C { fallible method riesgoso() = false }");
+}
+
+#[test]
+fn native_methods_have_no_body() {
+  let class = parse_class(
+    "class C {\n  native method a()\n  override native method b(x)\n  override method c() = 1\n  method d() = 2\n}",
+  );
+  assert_eq!(class.body.len(), 4);
+
+  let prefixes: Vec<Prefix> = (0..3).map(|i| prefixed(&class, i).prefix.clone()).collect();
+  assert_eq!(
+    prefixes,
+    [Prefix::Native, Prefix::OverrideNative, Prefix::Override]
+  );
+
+  assert_eq!(prefixed(&class, 1).method.signature.ident, "b");
+  assert_eq!(prefixed(&class, 1).method.signature.params.len(), 1);
+
+  // a bodiless method must not swallow the member that follows it
+  assert!(prefixed(&class, 0).method.body.is_none());
+  assert!(prefixed(&class, 1).method.body.is_none());
+  assert!(prefixed(&class, 2).method.body.is_some());
+  assert!(matches!(&class.body[3], Item::Method(m) if m.signature.ident == "d"));
 }
 
 #[test]
