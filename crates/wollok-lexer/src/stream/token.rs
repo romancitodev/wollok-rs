@@ -23,6 +23,7 @@ impl<'t> TokenStream<'t> {
     Self { src, pos: 0 }
   }
 
+  #[must_use]
   pub fn lex(mut self) -> LexedResult<'t> {
     let mut out = LexedResult::default();
     loop {
