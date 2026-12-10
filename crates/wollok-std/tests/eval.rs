@@ -288,7 +288,6 @@ fn strings_and_booleans_compare_by_value() {
 }
 
 #[test]
-#[ignore = "bug: the lexer splits identifiers starting with true/false/null"]
 fn identifiers_may_start_like_a_literal() {
   check(&[
     ("const trueValue = 1\ntrueValue", "1"),

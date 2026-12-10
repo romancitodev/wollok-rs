@@ -1288,15 +1288,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9aec5da331524158c6d1a4ac0ab1541149c0b9505fde06423b02f5ef0106b9f0"
 
 [[package]]
-name = "winnow"
-version = "0.7.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df79d97927682d2fd8adb29682d1140b343be4ac0f08fd68b7765d9c059d3945"
-dependencies = [
- "memchr",
-]
-
-[[package]]
 name = "wollok-ast"
 version = "0.1.0"
 dependencies = [
@@ -1340,8 +1331,6 @@ name = "wollok-lexer"
 version = "0.1.0"
 dependencies = [
  "ariadne",
- "tracing",
- "winnow",
 ]
 
 [[package]]
