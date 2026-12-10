@@ -14,6 +14,9 @@ pub use ident;
 #[macro_export]
 #[doc(hidden)]
 macro_rules! lit {
+  (@str) => {
+    $crate::token::Token::Str
+  };
   (Null) => {
     $crate::token::Token::Literal($crate::token::Literal::Null)
   };

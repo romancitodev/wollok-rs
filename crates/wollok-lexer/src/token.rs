@@ -96,8 +96,9 @@ impl PartialEq<Token> for SpannedToken {
 pub enum Token {
   Comment,                  // the text is `src[span]`
   Ident,                    // the text is `src[span]`
+  Str,                      // the text is `src[span]` without the quotes
   Punctuation(Punctuation), // punctuation
-  Literal(Literal),         // values
+  Literal(Literal),         // numbers, booleans and null
   Keyword(Keyword),         // for meta-programming
 }
 
@@ -106,6 +107,7 @@ impl fmt::Display for Token {
     match self {
       Token::Comment => write!(f, "//"),
       Token::Ident => write!(f, "<ident>"),
+      Token::Str => write!(f, "<string>"),
       Token::Punctuation(punct) => write!(f, "{punct}"),
       Token::Literal(lit) => write!(f, "{lit}"),
       Token::Keyword(keyword) => write!(f, "{keyword}"),

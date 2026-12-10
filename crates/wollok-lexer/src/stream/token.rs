@@ -89,10 +89,7 @@ impl<'t> TokenStream<'t> {
       '"' | '\'' => {
         let body = &rest[1..];
         match body.find([c, '\n']) {
-          Some(end) if body[end..].starts_with(c) => self.token(
-            end + 2,
-            Token::Literal(Literal::String(body[..end].to_owned())),
-          ),
+          Some(end) if body[end..].starts_with(c) => self.token(end + 2, Token::Str),
           _ => {
             let len = rest.find('\n').unwrap_or(rest.len());
             return Err(self.fail(len, "unterminated string"));
@@ -415,19 +412,23 @@ class Deposito {
         cmt!(),
         T!(Newline),
         cmt!(),
-        lit!("it's"),
-        lit!("say \"hi\""),
-        lit!(""),
+        lit!(@str),
+        lit!(@str),
+        lit!(@str),
       ]
     );
 
-    // a comment carries no text: it is cut from the source by its span
-    let comments: Vec<&str> = tokens
-      .iter()
-      .filter(|t| t.token == cmt!())
-      .map(|t| &src[t.span.from..t.span.to])
-      .collect();
-    assert_eq!(comments, ["// fin", "/* a\nb */"]);
+    // neither carries its text: it is cut from the source by the span
+    let text_of = |kind: Token| -> Vec<&str> {
+      tokens
+        .iter()
+        .filter(|t| t.token == kind)
+        .map(|t| &src[t.span.from..t.span.to])
+        .collect()
+    };
+    assert_eq!(text_of(cmt!()), ["// fin", "/* a\nb */"]);
+    // the span keeps the quotes, so the empty string is two characters
+    assert_eq!(text_of(lit!(@str)), ["\"it's\"", "'say \"hi\"'", "\"\""]);
   }
 
   #[test]

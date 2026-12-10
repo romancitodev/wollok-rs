@@ -17,7 +17,7 @@ use crate::{
     Block, Expr, ExprAssign, ExprBinary, ExprCall, ExprCatch, ExprClosure, ExprField, ExprIf,
     ExprLit, ExprReturn, ExprTry, ExprTryBlock, ExprUnary,
   },
-  source::{Ast, token_text},
+  source::{Ast, string_text, token_text},
 };
 
 impl Ast<'_> {
@@ -180,6 +180,9 @@ impl Ast<'_> {
           .then(|| Box::new(self.parse_expr()));
         Expr::Return(ExprReturn { value })
       }
+      Token::Str => Expr::Lit(ExprLit {
+        value: Literal::String(string_text(self.base, &token).to_owned()),
+      }),
       Token::Literal(ref lit) => Expr::Lit(ExprLit { value: lit.clone() }),
       T!(OpenSquareBracket) => self.parse_array(),
       T!(Hash) => self.parse_set(),

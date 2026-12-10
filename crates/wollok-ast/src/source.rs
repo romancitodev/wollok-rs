@@ -15,6 +15,13 @@ pub fn token_text<'a>(base: &'a str, token: &SpannedToken) -> &'a str {
   &base[token.span.from..token.span.to]
 }
 
+/// The text of a string token, without its quotes.
+#[must_use]
+pub fn string_text<'a>(base: &'a str, token: &SpannedToken) -> &'a str {
+  let text = token_text(base, token);
+  &text[1..text.len() - 1]
+}
+
 /// The text of `token`, only when it is an identifier.
 #[must_use]
 pub fn ident_text(base: &str, token: &SpannedToken) -> Option<String> {
