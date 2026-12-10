@@ -1331,6 +1331,7 @@ name = "wollok-lexer"
 version = "0.1.0"
 dependencies = [
  "ariadne",
+ "tracing",
 ]
 
 [[package]]
