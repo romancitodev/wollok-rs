@@ -1,7 +1,10 @@
 //! Classes and singleton objects.
 
 use hashbrown::HashMap;
-use wollok_ast::item::{Item, ItemClass, ItemMethod, ItemObject, ItemProperty};
+use wollok_ast::{
+  expr::Expr,
+  item::{Item, ItemClass, ItemMethod, ItemObject, ItemProperty, Prefix},
+};
 use wollok_vm::{
   bytecode::{GlobalIdx, Instr, MethodNameIdx, SlotIdx},
   dispatch::MethodRef,
@@ -13,9 +16,9 @@ use wollok_vm::{
 
 use crate::{error::CompileError, expr::MethodCompiler};
 
-pub(crate) struct ClassInfo {
+pub(crate) struct ClassInfo<'a> {
   pub(crate) id: ClassId,
-  pub(crate) fields: Vec<String>,
+  pub(crate) fields: Vec<&'a str>,
 }
 
 /// A `class` and a singleton `object` compile the same way (fields +
@@ -38,6 +41,52 @@ impl<'a> ClassLike<'a> {
     match self {
       ClassLike::Class(c) => &c.body,
       ClassLike::Object(o) => &o.body,
+    }
+  }
+
+  pub(crate) fn fields(&self) -> impl Iterator<Item = (&'a str, &'a Expr)> {
+    self.body().iter().filter_map(|member| match member {
+      Item::Const(c) => Some((c.name.as_str(), &*c.expr)),
+      Item::Let(l) => Some((l.name.as_str(), &*l.expr)),
+      Item::Property(p) => Some((p.name.as_str(), &*p.expr)),
+      _ => None,
+    })
+  }
+
+  pub(crate) fn properties(&self) -> impl Iterator<Item = &'a ItemProperty> {
+    self.body().iter().filter_map(|member| match member {
+      Item::Property(p) => Some(p),
+      _ => None,
+    })
+  }
+
+  pub(crate) fn methods(&self) -> impl Iterator<Item = (&'a ItemMethod, bool)> {
+    self.body().iter().filter_map(|member| match member {
+      Item::Method(m) => Some((m, false)),
+      Item::PrefixedMethod(m) => Some((
+        &m.method,
+        matches!(m.prefix, Prefix::Native | Prefix::OverrideNative),
+      )),
+      _ => None,
+    })
+  }
+
+  pub(crate) fn validate(&self) -> Result<(), CompileError> {
+    let unsupported = self.body().iter().find(|member| {
+      !matches!(
+        member,
+        Item::Const(_)
+          | Item::Let(_)
+          | Item::Property(_)
+          | Item::Method(_)
+          | Item::PrefixedMethod(_)
+      )
+    });
+    match unsupported {
+      Some(other) => Err(CompileError::Unsupported(format!(
+        "item inside a class/object body: {other:?}"
+      ))),
+      None => Ok(()),
     }
   }
 
@@ -65,12 +114,15 @@ impl<'a> ClassLike<'a> {
 /// order, and reserves a global slot for every singleton `object` — all
 /// before any method body gets compiled, so bodies can forward-reference
 /// classes/objects declared later in the file.
-pub(crate) fn collect_classes_into(
-  items: &[ClassLike],
-  classes: &mut HashMap<String, ClassInfo>,
+pub(crate) fn collect_classes_into<'a>(
+  items: &[ClassLike<'a>],
+  classes: &mut HashMap<String, ClassInfo<'a>>,
 ) -> Result<HashMap<String, GlobalIdx>, CompileError> {
   let mut globals = HashMap::new();
+
   for (i, item) in items.iter().enumerate() {
+    item.validate()?;
+
     let name = item.name();
     if classes.contains_key(name) {
       return Err(CompileError::DuplicateClass(name.to_string()));
@@ -83,12 +135,7 @@ pub(crate) fn collect_classes_into(
       .unwrap_or_default();
 
     // Only taking the fields, not the methods.
-    fields.extend(item.body().iter().filter_map(|i| match i {
-      Item::Const(c) => Some(c.name.clone()),
-      Item::Let(l) => Some(l.name.clone()),
-      Item::Property(p) => Some(p.name.clone()),
-      _ => None,
-    }));
+    fields.extend(item.fields().map(|(name, _)| name));
     classes.insert(
       name.to_owned(),
       ClassInfo {
@@ -104,6 +151,95 @@ pub(crate) fn collect_classes_into(
   Ok(globals)
 }
 
+/// What every class compiles against; only the item and its vtable change.
+pub(crate) struct ClassCompiler<'a> {
+  pub(crate) classes: &'a HashMap<String, ClassInfo<'a>>,
+  pub(crate) globals: &'a HashMap<String, GlobalIdx>,
+  pub(crate) natives: &'a NativeTable,
+  pub(crate) program: &'a mut Program,
+  pub(crate) variadics: &'a mut Vec<(ClassId, String, u32)>,
+}
+
+impl ClassCompiler<'_> {
+  /// Compiles properties and methods on top of the given vtable.
+  pub(crate) fn compile_members(
+    &mut self,
+    item: &ClassLike,
+    mut vtable: HashMap<MethodNameIdx, MethodRef>,
+  ) -> Result<HashMap<MethodNameIdx, MethodRef>, CompileError> {
+    let info = &self.classes[item.name()];
+
+    for prop in item.properties() {
+      compile_property(prop, info, self.program, &mut vtable);
+    }
+
+    for (method, is_native) in item.methods() {
+      if is_native {
+        link_native(
+          item.name(),
+          info.id,
+          method,
+          self.natives,
+          self.program,
+          &mut vtable,
+          self.variadics,
+        )?;
+      } else {
+        compile_method(
+          method,
+          info,
+          self.classes,
+          self.globals,
+          self.program,
+          &mut vtable,
+        )?;
+      }
+    }
+
+    Ok(vtable)
+  }
+
+  /// Compiles a class/object's field initializers into a zero-arg
+  /// constructor method, run by `NewInstance` on the freshly allocated
+  /// instance (`self` = the new object) before it's returned. `None` when
+  /// there are no fields to initialize.
+  pub(crate) fn compile_ctor(
+    &mut self,
+    item: &ClassLike,
+  ) -> Result<Option<MethodRef>, CompileError> {
+    let info = &self.classes[item.name()];
+    if info.fields.is_empty() {
+      return Ok(None);
+    }
+
+    let mut mc = MethodCompiler::new(self.program, self.classes, self.globals, Some(info), 0);
+
+    let first = info.fields.len() - item.fields().count();
+
+    for (idx, (_, init)) in (first..).zip(item.fields()) {
+      mc.compile_expr(init)?;
+      mc.emit(Instr::StoreField(FieldIdx(u32::try_from(idx).unwrap())));
+    }
+    mc.emit(Instr::PushNull);
+    mc.emit(Instr::Return);
+    let extra_locals = mc.next_slot;
+    let code = mc.code;
+
+    // Bracketed, arity-0 synthetic name: no user selector can ever collide
+    // with it (Wollok identifiers don't contain `<`/`:`/`>`).
+    let selector = self
+      .program
+      .selectors
+      .intern(&format!("<init:{}>", item.name()), 0);
+    Ok(Some(self.program.methods.define(Method {
+      selector,
+      arity: 0,
+      extra_locals,
+      code,
+    })))
+  }
+}
+
 pub fn compile_property(
   prop: &ItemProperty,
   info: &ClassInfo,
@@ -111,7 +247,7 @@ pub fn compile_property(
   vtable: &mut HashMap<MethodNameIdx, MethodRef>,
 ) {
   let getter_intern = program.selectors.intern(&prop.name, 0);
-  let Some(idx) = info.fields.iter().position(|f| f == &prop.name) else {
+  let Some(idx) = info.fields.iter().position(|f| *f == prop.name) else {
     panic!("field not found: {}", prop.name);
   };
   let field = FieldIdx(u32::try_from(idx).unwrap());
@@ -139,53 +275,6 @@ pub fn compile_property(
     ));
     vtable.insert(setter_intern, setter);
   }
-}
-
-/// Compiles a class/object's field initializers into a zero-arg
-/// constructor method, run by `NewInstance` on the freshly allocated
-/// instance (`self` = the new object) before it's returned. `None` when
-/// there are no fields to initialize.
-pub(crate) fn compile_ctor(
-  item: &ClassLike,
-  info: &ClassInfo,
-  classes: &HashMap<String, ClassInfo>,
-  globals: &HashMap<String, GlobalIdx>,
-  program: &mut Program,
-) -> Result<Option<MethodRef>, CompileError> {
-  if info.fields.is_empty() {
-    return Ok(None);
-  }
-
-  let mut mc = MethodCompiler::new(program, classes, globals, Some(info), 0);
-
-  let mut field_idx = 0u32;
-  for member in item.body() {
-    let init_expr = match member {
-      Item::Const(c) => &c.expr,
-      Item::Let(l) => &l.expr,
-      Item::Property(p) => &p.expr,
-      _ => continue,
-    };
-    mc.compile_expr(init_expr)?;
-    mc.emit(Instr::StoreField(FieldIdx(field_idx)));
-    field_idx += 1;
-  }
-  mc.emit(Instr::PushNull);
-  mc.emit(Instr::Return);
-  let extra_locals = mc.next_slot;
-  let code = mc.code;
-
-  // Bracketed, arity-0 synthetic name: no user selector can ever collide
-  // with it (Wollok identifiers don't contain `<`/`:`/`>`).
-  let selector = program
-    .selectors
-    .intern(&format!("<init:{}>", item.name()), 0);
-  Ok(Some(program.methods.define(Method {
-    selector,
-    arity: 0,
-    extra_locals,
-    code,
-  })))
 }
 
 pub fn param_count(method: &ItemMethod) -> Result<u8, CompileError> {

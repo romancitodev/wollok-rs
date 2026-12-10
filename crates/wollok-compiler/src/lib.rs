@@ -21,7 +21,7 @@ use hashbrown::HashMap;
 
 use wollok_ast::{
   ast::{Scope, Stmt},
-  item::{Item, Prefix},
+  item::Item,
 };
 use wollok_lexer::lexer::TokenStream;
 use wollok_vm::{
@@ -34,10 +34,7 @@ use wollok_vm::{
 };
 
 use crate::{
-  class::{
-    ClassInfo, ClassLike, collect_classes_into, compile_ctor, compile_method, compile_property,
-    link_native,
-  },
+  class::{ClassCompiler, ClassInfo, ClassLike, collect_classes_into},
   expr::MethodCompiler,
 };
 
@@ -82,7 +79,8 @@ pub fn compile(
     .collect();
 
   let by_name: HashMap<&str, &ClassLike> = class_like_items.iter().map(|c| (c.name(), c)).collect();
-  let mut depths = HashMap::new();
+
+  let mut depths: HashMap<&str, usize> = HashMap::new();
   for item in &class_like_items {
     let mut cur = item;
     let mut depth = 0;
@@ -113,57 +111,24 @@ pub fn compile(
 
   let mut object_vtable = HashMap::new();
 
+  let mut compiler = ClassCompiler {
+    classes: &classes,
+    globals: &globals,
+    natives,
+    program: &mut program,
+    variadics: &mut variadics,
+  };
+
   for item in &class_like_items {
     let info = &classes[item.name()];
-    let mut vtable = object_vtable.clone();
-
-    for member in item.body() {
-      if let Item::Property(prop) = member {
-        compile_property(prop, info, &mut program, &mut vtable);
-        continue;
-      }
-
-      let method_item = match member {
-        Item::Method(m) => m,
-        Item::PrefixedMethod(prefixed) => &prefixed.method,
-        Item::Const(_) | Item::Let(_) => continue,
-        other => {
-          return Err(CompileError::Unsupported(format!(
-            "item inside a class/object body: {other:?}"
-          )));
-        }
-      };
-      if let Item::PrefixedMethod(prefixed) = member
-        && matches!(prefixed.prefix, Prefix::Native | Prefix::OverrideNative)
-      {
-        link_native(
-          item.name(),
-          info.id,
-          method_item,
-          natives,
-          &mut program,
-          &mut vtable,
-          &mut variadics,
-        )?;
-        continue;
-      }
-      compile_method(
-        method_item,
-        info,
-        &classes,
-        &globals,
-        &mut program,
-        &mut vtable,
-      )?;
-    }
-
-    let ctor = compile_ctor(item, info, &classes, &globals, &mut program)?;
+    let vtable = compiler.compile_members(item, object_vtable.clone())?;
+    let ctor = compiler.compile_ctor(item)?;
 
     if info.id == OBJECT && !builtins.is_empty() {
       object_vtable.clone_from(&vtable);
     }
 
-    let class_id = program.classes.define(
+    let class_id = compiler.program.classes.define(
       item.name().to_owned(),
       u32::try_from(info.fields.len()).unwrap(),
       ctor,

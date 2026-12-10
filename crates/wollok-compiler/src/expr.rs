@@ -28,11 +28,11 @@ pub(crate) struct MethodCompiler<'a> {
   consts: &'a mut Vec<Value>,
   strings: &'a mut StringTable,
   cache_slots: &'a mut u32,
-  classes: &'a HashMap<String, ClassInfo>,
+  classes: &'a HashMap<String, ClassInfo<'a>>,
   /// Singleton `object`s, reachable by name from anywhere, not just the
   /// enclosing class/method.
   globals: &'a HashMap<String, GlobalIdx>,
-  current_class: Option<&'a ClassInfo>,
+  current_class: Option<&'a ClassInfo<'a>>,
   pub(crate) locals: HashMap<String, SlotIdx>,
   pub(crate) consts_slots: HashSet<SlotIdx>,
   pub(crate) next_slot: u32,
@@ -87,7 +87,7 @@ impl MethodCompiler<'_> {
   }
 
   fn field_index(&self, name: &str) -> Option<u32> {
-    let idx = self.current_class?.fields.iter().position(|f| f == name)?;
+    let idx = self.current_class?.fields.iter().position(|f| *f == name)?;
     Some(u32::try_from(idx).unwrap())
   }
 
