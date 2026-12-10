@@ -46,11 +46,8 @@ pub use lit;
 #[macro_export]
 #[doc(hidden)]
 macro_rules! cmt {
-  ($i:expr) => {
-    $crate::token::Token::Comment($i.to_owned())
-  };
-  (@match $i:tt) => {
-    $crate::token::Token::Comment($i)
+  () => {
+    $crate::token::Token::Comment
   };
 }
 

@@ -77,13 +77,13 @@ impl<'t> TokenStream<'t> {
       // before the `/` operator
       '/' if rest.starts_with("//") => {
         let len = rest.find(['\n', '\r']).unwrap_or(rest.len());
-        self.token(len, Token::Comment(rest[2..len].to_owned()))
+        self.token(len, Token::Comment)
       }
       '/' if rest.starts_with("/*") => {
         let Some(end) = rest[2..].find("*/") else {
           return Err(self.fail(rest.len(), "unterminated block comment"));
         };
-        self.token(end + 4, Token::Comment(rest[2..2 + end].to_owned()))
+        self.token(end + 4, Token::Comment)
       }
       // no escapes, and a string can't cross a line
       '"' | '\'' => {
@@ -378,18 +378,28 @@ class Deposito {
 
   #[test]
   fn comments_and_strings() {
+    let src = "x // fin\n/* a\nb */ \"it's\" 'say \"hi\"' \"\"";
+    let tokens = lex2(src);
     assert_eq!(
-      lex2("x // fin\n/* a\nb */ \"it's\" 'say \"hi\"' \"\""),
+      tokens,
       vec![
         ident!("x"),
-        cmt!(" fin"),
+        cmt!(),
         T!(Newline),
-        cmt!(" a\nb "),
+        cmt!(),
         lit!("it's"),
         lit!("say \"hi\""),
         lit!(""),
       ]
     );
+
+    // a comment carries no text: it is cut from the source by its span
+    let comments: Vec<&str> = tokens
+      .iter()
+      .filter(|t| t.token == cmt!())
+      .map(|t| &src[t.span.from..t.span.to])
+      .collect();
+    assert_eq!(comments, ["// fin", "/* a\nb */"]);
   }
 
   #[test]

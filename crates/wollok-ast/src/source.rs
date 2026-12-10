@@ -292,7 +292,7 @@ impl<'i> Ast<'i> {
     self
       .remaining()
       .iter()
-      .find(|t| !matches!(t.token, Token::Comment(_) | T!(Newline)))
+      .find(|t| !matches!(t.token, Token::Comment | T!(Newline)))
       .is_some_and(|t| t.token == *expected)
   }
 
@@ -300,7 +300,7 @@ impl<'i> Ast<'i> {
   pub fn skip_trivia(&mut self) {
     while let Some(token) = self.peek_token() {
       match token {
-        Token::Comment(_) | T!(Newline) => {
+        Token::Comment | T!(Newline) => {
           let _ = self.advance();
         }
         _ => break,

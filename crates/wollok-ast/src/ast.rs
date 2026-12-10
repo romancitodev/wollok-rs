@@ -99,7 +99,7 @@ impl Ast<'_> {
         T![Newline] => {
           _ = first.accept();
         }
-        wollok_lexer::token::Token::Comment(_) => {
+        wollok_lexer::token::Token::Comment => {
           // Consume and ignore comment tokens
           _ = first.accept();
           trace!("Skipped comment token in pre-statement");
@@ -115,7 +115,7 @@ impl Ast<'_> {
   /// Skips comment tokens in the token stream
   pub(crate) fn skip_comments(&mut self) {
     while let Some(token) = self.peek() {
-      if matches!(**token, cmt!(@match _)) {
+      if matches!(**token, cmt!()) {
         trace!("skipping comment");
         _ = token.accept();
       } else {

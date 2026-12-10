@@ -94,7 +94,7 @@ impl PartialEq<Token> for SpannedToken {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
-  Comment(String),          // comments
+  Comment,                  // the text is `src[span]`
   Ident(String),            // key
   Punctuation(Punctuation), // punctuation
   Literal(Literal),         // values
@@ -115,7 +115,7 @@ impl Token {
 impl fmt::Display for Token {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
-      Token::Comment(comment) => write!(f, "# {comment}"),
+      Token::Comment => write!(f, "//"),
       Token::Ident(ident) => write!(f, "{ident}"),
       Token::Punctuation(punct) => write!(f, "{punct}"),
       Token::Literal(lit) => write!(f, "{lit}"),
