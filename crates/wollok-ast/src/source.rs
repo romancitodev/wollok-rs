@@ -56,29 +56,18 @@ impl<'i> Ast<'i> {
   }
 
   /// Check if next token matches without consuming it
-  pub fn check(&mut self, expected: &Token) -> bool {
-    if let Some(peeked) = self.peek() {
-      let matches = *peeked == *expected;
-      peeked.recover();
-      matches
-    } else {
-      false
-    }
+  #[must_use]
+  pub fn check(&self, expected: &Token) -> bool {
+    self.peek_ref().is_some_and(|t| t.token == *expected)
   }
 
   /// Consume token if it matches, return whether it was consumed
   pub fn consume(&mut self, expected: &Token) -> bool {
-    if let Some(peeked) = self.peek() {
-      if *peeked == *expected {
-        let _ = peeked.accept();
-        true
-      } else {
-        peeked.recover();
-        false
-      }
-    } else {
-      false
+    let matches = self.check(expected);
+    if matches {
+      self.bump();
     }
+    matches
   }
 
   /// Move to next token without any checks
@@ -86,14 +75,23 @@ impl<'i> Ast<'i> {
     self.next_token()
   }
 
+  /// The next token, without consuming it and without copying it.
+  #[must_use]
+  pub fn peek_ref(&self) -> Option<&SpannedToken> {
+    self.tokens.get(self.pos)
+  }
+
   /// Look at next token without consuming it (simple version)
-  pub fn peek_token(&mut self) -> Option<Token> {
-    if let Some(peeked) = self.peek() {
-      let token = peeked.token.token.clone();
-      peeked.recover();
-      Some(token)
-    } else {
-      None
+  #[must_use]
+  pub fn peek_token(&self) -> Option<&Token> {
+    self.peek_ref().map(|t| &t.token)
+  }
+
+  /// Moves past the next token, which the caller has already looked at.
+  pub fn bump(&mut self) {
+    if let Some(token) = self.tokens.get(self.pos) {
+      self.last_offset = token.span.to;
+      self.pos += 1;
     }
   }
 
@@ -336,13 +334,11 @@ impl<'i> Ast<'i> {
 
   /// Unified whitespace and comment handling
   pub fn skip_trivia(&mut self) {
-    while let Some(token) = self.peek_token() {
-      match token {
-        Token::Comment | T!(Newline) => {
-          let _ = self.advance();
-        }
-        _ => break,
-      }
+    while self
+      .peek_token()
+      .is_some_and(|t| matches!(t, Token::Comment | T!(Newline)))
+    {
+      self.bump();
     }
   }
 }

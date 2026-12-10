@@ -91,37 +91,27 @@ impl Ast<'_> {
   /// Returns false when no more tokens are available
   pub(crate) fn parse_pre_statement(&mut self) -> bool {
     loop {
-      let Some(first) = self.peek() else {
+      let Some(first) = self.peek_token() else {
         return false;
       };
 
-      match **first {
-        T![Newline] => {
-          _ = first.accept();
-        }
+      match first {
+        T![Newline] => self.bump(),
         wollok_lexer::token::Token::Comment => {
           // Consume and ignore comment tokens
-          _ = first.accept();
+          self.bump();
           trace!("Skipped comment token in pre-statement");
         }
-        _ => {
-          first.recover();
-          return true;
-        }
+        _ => return true,
       }
     }
   }
 
   /// Skips comment tokens in the token stream
   pub(crate) fn skip_comments(&mut self) {
-    while let Some(token) = self.peek() {
-      if matches!(**token, cmt!()) {
-        trace!("skipping comment");
-        _ = token.accept();
-      } else {
-        token.recover();
-        break;
-      }
+    while self.check(&cmt!()) {
+      trace!("skipping comment");
+      self.bump();
     }
   }
 
