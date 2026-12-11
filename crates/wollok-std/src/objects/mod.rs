@@ -15,11 +15,8 @@ impl Object {
 
   #[method(name = "className")]
   fn classname(vm: &mut Vm, program: &Program, this: Value) -> String {
-    let obj = this
-      .as_object()
-      .expect("registered only for Value::Object receivers");
-    let class_name = program.classes.name_of(vm.heap.class_of(obj));
-    class_name.to_owned()
+    let class = vm.class_of(this).expect("null never receives a message");
+    program.classes.name_of(class).to_owned()
   }
 
   #[method]

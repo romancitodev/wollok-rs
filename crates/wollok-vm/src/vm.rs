@@ -39,7 +39,7 @@ impl Vm {
     }
   }
 
-  fn class_of(&self, value: Value) -> Option<ClassId> {
+  pub fn class_of(&self, value: Value) -> Option<ClassId> {
     match value {
       Value::Object(obj) => Some(self.heap.class_of(obj)),
       Value::Int(_) | Value::Float(_) => Some(NUMBER),

@@ -448,6 +448,9 @@ fn reassigning_a_const_field_is_a_compile_error() {
 fn class_name_is_the_receivers_own_class() {
   check(&[
     ("class Ave {}\nnew Ave().className()", "\"Ave\""),
+    ("5.className()", "\"Number\""),
+    ("true.className()", "\"Boolean\""),
+    ("\"a\".className()", "\"String\""),
     // inherited from Object through a parent, still the child's name
     ("class Ave {}\nclass Loro inherits Ave {}\nnew Loro().className()", "\"Loro\""),
   ]);
