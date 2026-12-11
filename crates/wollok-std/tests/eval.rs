@@ -97,15 +97,15 @@ fn strings_and_to_string() {
     ("console.toString()", "\"a console\""),
     // a user `toString` wins, also when a native asks for it
     (
-      "class Ave { method toString() = \"pio\" } new Ave().toString()",
+      "class Ave { override method toString() = \"pio\" } new Ave().toString()",
       "\"pio\"",
     ),
     (
-      "class Ave { method toString() = \"pio\" } \"dice \" + new Ave()",
+      "class Ave { override method toString() = \"pio\" } \"dice \" + new Ave()",
       "\"dice pio\"",
     ),
     (
-      "class Ave { method toString() = \"pio\" } [new Ave()].toString()",
+      "class Ave { override method toString() = \"pio\" } [new Ave()].toString()",
       "\"[pio]\"",
     ),
   ]);
@@ -263,11 +263,11 @@ fn equality_comes_from_object() {
     ),
     // `!=` asks `==`, so a user `==` also decides `!=`
     (
-      "class Siempre { method ==(other) = true }\nnew Siempre() == 5",
+      "class Siempre { override method ==(other) = true }\nnew Siempre() == 5",
       "true",
     ),
     (
-      "class Siempre { method ==(other) = true }\nnew Siempre() != new Siempre()",
+      "class Siempre { override method ==(other) = true }\nnew Siempre() != new Siempre()",
       "false",
     ),
     // a primitive never equals an object
