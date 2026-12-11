@@ -2,6 +2,7 @@
 
 class Object {
   native method toString()
+  native method className()
 
   native method ==(other)
   method !=(other) = !(self == other)

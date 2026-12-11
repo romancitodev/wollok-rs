@@ -443,3 +443,12 @@ fn reassigning_a_const_field_is_a_compile_error() {
     class B inherits A { method f() { x = 2 } }";
   assert!(compile(src).1.is_err());
 }
+
+#[test]
+fn class_name_is_the_receivers_own_class() {
+  check(&[
+    ("class Ave {}\nnew Ave().className()", "\"Ave\""),
+    // inherited from Object through a parent, still the child's name
+    ("class Ave {}\nclass Loro inherits Ave {}\nnew Loro().className()", "\"Loro\""),
+  ]);
+}

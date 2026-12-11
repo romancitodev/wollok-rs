@@ -13,6 +13,15 @@ impl Object {
     this == other
   }
 
+  #[method(name = "className")]
+  fn classname(vm: &mut Vm, program: &Program, this: Value) -> String {
+    let obj = this
+      .as_object()
+      .expect("registered only for Value::Object receivers");
+    let class_name = program.classes.name_of(vm.heap.class_of(obj));
+    class_name.to_owned()
+  }
+
   #[method]
   fn to_string(vm: &mut Vm, program: &Program, this: Value) -> Value {
     let obj = this
