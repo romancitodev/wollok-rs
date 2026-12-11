@@ -23,8 +23,7 @@ pub(crate) struct ClassInfo<'a> {
   pub(crate) id: ClassId,
   /// Inherited first, each with its initializer.
   pub(crate) fields: Vec<Field<'a>>,
-  #[expect(unused)]
-  pub(crate) has_initialize: bool,
+  pub(crate) init_arity: Option<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -158,12 +157,17 @@ pub(crate) fn collect_classes_into<'a>(
     }
 
     // Collecting the parent fields before adding the current class's fields
-    let mut fields = item
-      .parent()?
-      .map(|p| classes[p].fields.clone())
-      .unwrap_or_default();
+    let mut fields = item.parent()?.map_or_default(|p| classes[p].fields.clone());
 
-    let has_initialize = item.fields().any(|f| f.name == "initialize");
+    let parent = item.parent()?;
+    let init_arity = match item
+      .methods()
+      .find(|(m, _, _)| m.signature.ident == "initialize")
+    {
+      Some((m, _, _)) => Some(param_count(m)?),
+      None => parent.and_then(|p| classes[p].init_arity),
+    };
+
     // Only taking the fields, not the methods.
     for field in item.fields() {
       if fields.iter().any(|f| f.name == field.name) {
@@ -176,7 +180,7 @@ pub(crate) fn collect_classes_into<'a>(
       ClassInfo {
         id: ClassId(u32::try_from(i).unwrap()),
         fields,
-        has_initialize,
+        init_arity,
       },
     );
     if item.is_object() {

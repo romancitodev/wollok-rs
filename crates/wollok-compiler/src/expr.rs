@@ -95,7 +95,7 @@ impl MethodCompiler<'_> {
     Some(u32::try_from(idx).unwrap())
   }
 
-  fn emit_send(&mut self, name: &str, arg_count: u8) {
+  pub(crate) fn emit_send(&mut self, name: &str, arg_count: u8) {
     let method_name = self.selectors.intern(name, arg_count);
     let cache_slot = CacheSlotIdx(*self.cache_slots);
     *self.cache_slots += 1;
@@ -320,6 +320,12 @@ impl MethodCompiler<'_> {
       class: class_id,
       arg_count,
     });
+    if let Some(0) = self.classes[name].init_arity {
+      self.emit(Instr::Dup);
+      self.emit_send("initialize", 0);
+      self.emit(Instr::Pop);
+    }
+
     Ok(())
   }
 

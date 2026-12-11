@@ -185,11 +185,26 @@ fn compile_main(
     }
     let info = &classes[item.name()];
     let slot = globals[item.name()];
+
     mc.emit(Instr::NewInstance {
       class: info.id,
       arg_count: 0,
     });
-    mc.emit(Instr::StoreGlobal(slot));
+
+    match info.init_arity {
+      Some(0) => {
+        mc.emit(Instr::Dup);
+        mc.emit_send("initialize", 0);
+        mc.emit(Instr::Pop);
+        mc.emit(Instr::StoreGlobal(slot));
+      }
+      Some(_) => {
+        return Err(CompileError::ObjectInitializeParams(item.name().to_owned()));
+      }
+      _ => {
+        mc.emit(Instr::StoreGlobal(slot));
+      }
+    }
   }
 
   mc.compile_block(&top_level)?;

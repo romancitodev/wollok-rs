@@ -346,6 +346,91 @@ fn subclasses_run_parent_initializers() {
 }
 
 #[test]
+fn new_runs_initialize_after_the_defaults() {
+  check(&[
+    // initialize sees the field default, and mutates it
+    (
+      "class A {
+        let x = 1
+        method initialize() { x = x + 1 }
+        method f() = x
+      }
+      new A().f()",
+      "2",
+    ),
+    // each instance is initialized on its own
+    (
+      "class A {
+        let x = 1
+        method initialize() { x = x + 1 }
+        method f() = x
+      }
+      const a = new A()
+      const b = new A()
+      a.f() * 10 + b.f()",
+      "22",
+    ),
+    // what initialize returns is dropped: `new` still gives the object
+    (
+      "class A { method initialize() = 5\nmethod f() = 1 }
+      new A().f()",
+      "1",
+    ),
+  ]);
+}
+
+#[test]
+fn initialize_is_inherited_and_can_be_overridden() {
+  check(&[
+    (
+      "class A {
+        let x = 0
+        method initialize() { x = 7 }
+        method f() = x
+      }
+      class B inherits A {}
+      new B().f()",
+      "7",
+    ),
+    (
+      "class A {
+        let x = 0
+        method initialize() { x = 7 }
+        method f() = x
+      }
+      class B inherits A { override method initialize() { x = 9 } }
+      new A().f() * 10 + new B().f()",
+      "79",
+    ),
+  ]);
+}
+
+#[test]
+fn objects_run_initialize_when_created() {
+  check(&[
+    (
+      "object o {
+        let x = 0
+        method initialize() { x = 3 }
+        method f() = x
+      }
+      o.f()",
+      "3",
+    ),
+    // an object without initialize is untouched
+    ("object o { method f() = 4 }\no.f()", "4"),
+  ]);
+}
+
+#[test]
+fn an_object_initialize_takes_no_arguments() {
+  assert_eq!(
+    compile("object o { method initialize(x) {} }\n1").1.err(),
+    Some(CompileError::ObjectInitializeParams("o".to_string())),
+  );
+}
+
+#[test]
 fn subclasses_inherit_and_override_methods() {
   check(&[(
     "class A { method f() = 1\nmethod g() = 2 }
@@ -452,6 +537,9 @@ fn class_name_is_the_receivers_own_class() {
     ("true.className()", "\"Boolean\""),
     ("\"a\".className()", "\"String\""),
     // inherited from Object through a parent, still the child's name
-    ("class Ave {}\nclass Loro inherits Ave {}\nnew Loro().className()", "\"Loro\""),
+    (
+      "class Ave {}\nclass Loro inherits Ave {}\nnew Loro().className()",
+      "\"Loro\"",
+    ),
   ]);
 }

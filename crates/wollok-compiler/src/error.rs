@@ -8,6 +8,8 @@ pub enum CompileError {
   MissingNative(String),
   AssignToConst(String),
   MustOverride(String),
+  /// A singleton `object` whose `initialize` takes parameters.
+  ObjectInitializeParams(String),
 }
 
 impl std::fmt::Display for CompileError {
@@ -20,6 +22,9 @@ impl std::fmt::Display for CompileError {
       CompileError::MissingNative(name) => write!(f, "missing native: {name}"),
       CompileError::AssignToConst(name) => write!(f, "assign to const: {name}"),
       CompileError::MustOverride(name) => write!(f, "must override: {name}"),
+      CompileError::ObjectInitializeParams(name) => {
+        write!(f, "object {name}: initialize can't take parameters")
+      }
     }
   }
 }

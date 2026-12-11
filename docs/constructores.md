@@ -1,7 +1,8 @@
 # Construcción de objetos
 
-Diseño acordado para `new` e `initialize`. Todavía no está implementado, salvo
-los inicializadores de campos (propios y heredados) y la herencia de métodos.
+Diseño acordado para `new` e `initialize`. Implementado: los inicializadores de
+campos (propios y heredados), la herencia de métodos y el paso 1 del orden de
+implementación (`initialize()` sin parámetros).
 
 ## Sintaxis
 
@@ -68,6 +69,9 @@ compilar el método del mixin una vez por cada clase que lo incluye.
 Los defaults se evalúan en orden de declaración, con los del padre primero. En
 Wollok oficial son diferidos, así que `const doble = x * 2` declarado antes que
 `x` funciona allá y acá no (salvo que `x` venga en el `new`).
+
+Los `object` se crean en orden de archivo. Si el `initialize` de uno usa otro
+`object` declarado después, ese global todavía es `null`.
 
 ## Orden de implementación
 
