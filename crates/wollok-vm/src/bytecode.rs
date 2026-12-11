@@ -28,6 +28,20 @@ pub struct GlobalIdx(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct InstrIdx(pub u32);
 
+pub trait ToInstruction {
+  fn to_instr(&self) -> Instr;
+}
+
+impl ToInstruction for bool {
+  fn to_instr(&self) -> Instr {
+    if *self {
+      Instr::PushTrue
+    } else {
+      Instr::PushFalse
+    }
+  }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Instr {
   PushConst(ConstIdx),
@@ -49,6 +63,8 @@ pub enum Instr {
   /// Discards the top of the operand stack.
   Pop,
 
+  /// Duplicates the top of the operand stack.
+  Dup,
   Send {
     method_name: MethodNameIdx,
     arg_count: u8,

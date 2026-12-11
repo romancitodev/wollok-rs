@@ -78,6 +78,11 @@ impl Vm {
       frame.ip += 1;
 
       match instr {
+        Instr::Dup => {
+          let value = frame.pop();
+          frame.push(value);
+          frame.push(value);
+        }
         Instr::PushConst(idx) => frame.push(program.consts[idx.0 as usize]),
         Instr::PushNull => frame.push(Value::Null),
         Instr::PushTrue => frame.push(Value::from(true)),

@@ -23,7 +23,7 @@ fn stdout(output: &Output) -> Vec<&str> {
 fn println_writes_one_line_per_call_with_any_number_of_arguments() {
   let output = run(
     "println",
-    r#"class Ave { method toString() = "pio" }
+    r#"class Ave { override method toString() = "pio" }
 console.println("hola")
 console.println()
 console.println(1, " ", true, " ", new Ave(), [new Ave()])"#,
@@ -31,6 +31,17 @@ console.println(1, " ", true, " ", new Ave(), [new Ave()])"#,
 
   assert!(output.status.success());
   assert_eq!(stdout(&output), ["hola", "", "1 true pio[pio]", "=> Null"]);
+}
+
+#[test]
+fn overriding_without_override_is_rejected() {
+  let output = run(
+    "must_override",
+    r#"class Ave { method toString() = "pio" }"#,
+  );
+
+  assert_eq!(output.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&output.stderr).contains("must override: toString"));
 }
 
 #[test]

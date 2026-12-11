@@ -9,3 +9,4 @@ wollok-common.path = "../wollok-common"
 wollok-lexer.path = "../wollok-lexer"
 wollok-vm.path = "../wollok-vm"
 hashbrown = "0.17.1"
+tracing.workspace = true

@@ -3,9 +3,11 @@ pub enum CompileError {
   /// An AST shape the VM has no bytecode/value representation for yet.
   Unsupported(String),
   UndefinedName(String),
+  DuplicateField(String),
   DuplicateClass(String),
   MissingNative(String),
   AssignToConst(String),
+  MustOverride(String),
 }
 
 impl std::fmt::Display for CompileError {
@@ -13,9 +15,11 @@ impl std::fmt::Display for CompileError {
     match self {
       CompileError::Unsupported(what) => write!(f, "not supported yet: {what}"),
       CompileError::UndefinedName(name) => write!(f, "undefined name: {name}"),
+      CompileError::DuplicateField(name) => write!(f, "duplicate field: {name}"),
       CompileError::DuplicateClass(name) => write!(f, "duplicate class: {name}"),
       CompileError::MissingNative(name) => write!(f, "missing native: {name}"),
       CompileError::AssignToConst(name) => write!(f, "assign to const: {name}"),
+      CompileError::MustOverride(name) => write!(f, "must override: {name}"),
     }
   }
 }

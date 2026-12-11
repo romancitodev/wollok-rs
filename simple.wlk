@@ -17,11 +17,14 @@ class Animal {
 }
 
 class Dog inherits Animal {
-  /* override method speak() {
+  method speak() {
     return "Woof!"
-  } */
+  }
 
   override fallible method eat() = "Eating dog food"
 }
 
 console.println(pepita.saludar())
+const myDog = new Dog()
+console.println(myDog.eat())
+console.println(myDog.speak())

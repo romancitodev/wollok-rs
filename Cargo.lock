@@ -1320,6 +1320,7 @@ name = "wollok-compiler"
 version = "0.1.0"
 dependencies = [
  "hashbrown",
+ "tracing",
  "wollok-ast",
  "wollok-common",
  "wollok-lexer",

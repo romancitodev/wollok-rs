@@ -14,15 +14,20 @@ use wollok_vm::{
   program::Program,
 };
 
+use tracing::info;
+
 use crate::{error::CompileError, expr::MethodCompiler};
 
+#[derive(Debug)]
 pub(crate) struct ClassInfo<'a> {
   pub(crate) id: ClassId,
   /// Inherited first, each with its initializer.
   pub(crate) fields: Vec<Field<'a>>,
+  #[expect(unused)]
+  pub(crate) has_initialize: bool,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub(crate) struct Field<'f> {
   pub(crate) name: &'f str,
   pub(crate) init: &'f Expr,
@@ -80,12 +85,16 @@ impl<'a> ClassLike<'a> {
     })
   }
 
-  pub(crate) fn methods(&self) -> impl Iterator<Item = (&'a ItemMethod, bool)> {
+  pub(crate) fn methods(&self) -> impl Iterator<Item = (&'a ItemMethod, bool, bool)> {
     self.body().iter().filter_map(|member| match member {
-      Item::Method(m) => Some((m, false)),
+      Item::Method(m) => Some((m, false, false)),
       Item::PrefixedMethod(m) => Some((
         &m.method,
         matches!(m.prefix, Prefix::Native | Prefix::OverrideNative),
+        matches!(
+          m.prefix,
+          Prefix::Override | Prefix::OverrideFallible | Prefix::OverrideNative
+        ),
       )),
       _ => None,
     })
@@ -154,13 +163,20 @@ pub(crate) fn collect_classes_into<'a>(
       .map(|p| classes[p].fields.clone())
       .unwrap_or_default();
 
+    let has_initialize = item.fields().any(|f| f.name == "initialize");
     // Only taking the fields, not the methods.
-    fields.extend(item.fields());
+    for field in item.fields() {
+      if fields.iter().any(|f| f.name == field.name) {
+        return Err(CompileError::DuplicateField(field.name.to_owned()));
+      }
+      fields.push(field);
+    }
     classes.insert(
       name.to_owned(),
       ClassInfo {
         id: ClassId(u32::try_from(i).unwrap()),
         fields,
+        has_initialize,
       },
     );
     if item.is_object() {
@@ -171,6 +187,7 @@ pub(crate) fn collect_classes_into<'a>(
   Ok(globals)
 }
 
+#[derive(Debug)]
 /// What every class compiles against; only the item and its vtable change.
 pub(crate) struct ClassCompiler<'a> {
   pub(crate) classes: &'a HashMap<String, ClassInfo<'a>>,
@@ -187,13 +204,30 @@ impl ClassCompiler<'_> {
     item: &ClassLike,
     mut vtable: HashMap<MethodNameIdx, MethodRef>,
   ) -> Result<HashMap<MethodNameIdx, MethodRef>, CompileError> {
+    info!("compiling members of {}", item.name());
+
     let info = &self.classes[item.name()];
 
     for prop in item.properties() {
+      let getter = self.program.selectors.id_of(&prop.name, 0);
+      if getter.is_some_and(|id| vtable.contains_key(&id)) {
+        return Err(CompileError::MustOverride(prop.name.clone()));
+      }
       compile_property(prop, info, self.program, &mut vtable);
     }
 
-    for (method, is_native) in item.methods() {
+    for (method, is_native, is_overriding) in item.methods() {
+      info!("method: {}", method.signature.ident);
+      let arity = param_count(method)?;
+      let exists = self
+        .program
+        .selectors
+        .id_of(&method.signature.ident, arity)
+        .is_some_and(|id| vtable.contains_key(&id));
+
+      if exists && !is_overriding {
+        return Err(CompileError::MustOverride(method.signature.ident.clone()));
+      }
       if is_native {
         link_native(
           item.name(),

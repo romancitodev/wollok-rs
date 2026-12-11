@@ -9,7 +9,7 @@ use wollok_ast::{
 use wollok_common::ast::{BinaryOp, UnaryOp};
 use wollok_lexer::token::Literal;
 use wollok_vm::{
-  bytecode::{ConstIdx, GlobalIdx, Instr, InstrIdx, SlotIdx},
+  bytecode::{ConstIdx, GlobalIdx, Instr, InstrIdx, SlotIdx, ToInstruction},
   dispatch::CacheSlotIdx,
   heap::FieldIdx,
   program::Program,
@@ -205,11 +205,7 @@ impl MethodCompiler<'_> {
         self.emit(Instr::PushConst(idx));
       }
       Literal::Boolean(b) => {
-        self.emit(if *b {
-          Instr::PushTrue
-        } else {
-          Instr::PushFalse
-        });
+        self.emit(b.to_instr());
       }
       Literal::Null => {
         self.emit(Instr::PushNull);

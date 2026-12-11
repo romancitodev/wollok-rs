@@ -8,7 +8,7 @@ type SelectorKey = (String, u8);
 /// Interns (name, arity) so `Send` compares a `u32`, never a string.
 #[derive(Debug, Default)]
 pub struct SelectorTable {
-  ids: HashMap<SelectorKey, MethodNameIdx>,
+  pub ids: HashMap<SelectorKey, MethodNameIdx>,
   entries: Vec<SelectorKey>,
 }
 
