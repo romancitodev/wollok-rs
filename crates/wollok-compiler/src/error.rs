@@ -45,3 +45,36 @@ impl std::fmt::Display for CompileError {
 }
 
 impl std::error::Error for CompileError {}
+
+#[cfg(test)]
+mod tests {
+  use super::CompileError::*;
+
+  #[test]
+  fn every_error_has_its_own_message() {
+    let s = |x: &str| x.to_string();
+    for (err, text) in [
+      (Unsupported(s("x")), "not supported yet: x"),
+      (UndefinedName(s("x")), "undefined name: x"),
+      (DuplicateField(s("x")), "duplicate field: x"),
+      (DuplicateClass(s("x")), "duplicate class: x"),
+      (MissingNative(s("x")), "missing native: x"),
+      (AssignToConst(s("x")), "assign to const: x"),
+      (MustOverride(s("x")), "must override: x"),
+      (
+        ObjectInitializeParams(s("o")),
+        "object o: initialize can't take parameters",
+      ),
+      (
+        InitializeArity {
+          class: s("A"),
+          expected: 1,
+          got: 2,
+        },
+        "initialize arity mismatch: class A, expected 1, got 2",
+      ),
+    ] {
+      assert_eq!(err.to_string(), text);
+    }
+  }
+}
