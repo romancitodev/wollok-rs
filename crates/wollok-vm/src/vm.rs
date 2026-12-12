@@ -39,6 +39,7 @@ impl Vm {
     }
   }
 
+  #[must_use]
   pub fn class_of(&self, value: Value) -> Option<ClassId> {
     match value {
       Value::Object(obj) => Some(self.heap.class_of(obj)),
@@ -166,11 +167,7 @@ impl Vm {
         }
         Instr::Return => return frame.pop(),
 
-        Instr::NewInstance { class, arg_count } => {
-          // constructor params not supported yet: args discarded
-          for _ in 0..*arg_count {
-            frame.pop();
-          }
+        Instr::NewInstance { class } => {
           let field_count = program.classes.field_count(*class);
           let obj = self
             .heap

@@ -62,7 +62,6 @@ fn the_call_site_inline_cache_gets_populated_after_the_first_send() {
     code: vec![
       Instr::NewInstance {
         class: counter_class,
-        arg_count: 0,
       },
       Instr::StoreLocal(SlotIdx(0)),
       Instr::LoadLocal(SlotIdx(0)),

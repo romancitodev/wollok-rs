@@ -82,7 +82,6 @@ pub enum Instr {
 
   NewInstance {
     class: ClassId,
-    arg_count: u8,
   },
   NewArray(ClassId, u32),
   NewSet(ClassId, u32),

@@ -9,8 +9,8 @@
 //! implicit `main` method.
 //!
 //! Not supported yet, because the VM has no instructions for them:
-//! arrays/sets, closures, try/catch, `super`, and `new`-call constructor
-//! arguments (still discarded — only the zero-arg field initializers run).
+//! arrays/sets, closures, try/catch, `super`, and named constructor
+//! arguments (`new X(field = value)`).
 //! See `docs/backlog.md` for what's next and why.
 
 mod class;
@@ -186,10 +186,7 @@ fn compile_main(
     let info = &classes[item.name()];
     let slot = globals[item.name()];
 
-    mc.emit(Instr::NewInstance {
-      class: info.id,
-      arg_count: 0,
-    });
+    mc.emit(Instr::NewInstance { class: info.id });
 
     match info.init_arity {
       Some(0) => {

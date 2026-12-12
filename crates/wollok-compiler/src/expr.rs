@@ -323,10 +323,7 @@ impl MethodCompiler<'_> {
         got: params.len(),
       });
     }
-    self.emit(Instr::NewInstance {
-      class: class_id,
-      arg_count: 0,
-    });
+    self.emit(Instr::NewInstance { class: class_id });
     if let Some(n) = expected {
       self.emit(Instr::Dup); // dupping the receiver to pass it to `initialize`
       for param in params {
