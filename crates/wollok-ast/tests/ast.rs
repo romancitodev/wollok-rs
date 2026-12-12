@@ -7,11 +7,50 @@ use wollok_lexer::lexer::TokenStream;
 
 use wollok_ast::{
   ast::{Scope, Stmt},
-  expr::{Expr, ExprArray, ExprClass, ExprLit, ExprSet},
+  expr::{Expr, ExprArray, ExprClass, ExprLit, ExprSet, NewArgs},
   exprs, ident,
   item::{Item, ItemConst},
   items, stmt,
 };
+
+fn lit(n: i64) -> Expr {
+  Expr::Lit(ExprLit { value: n.into() })
+}
+
+/// `const x = new <class>(...)`, as the parser should read it.
+fn const_new(class: &str, params: NewArgs) -> Vec<Stmt> {
+  vec![Stmt::Item(Item::Const(ItemConst {
+    name: "x".into(),
+    expr: Box::new(Expr::Class(ExprClass {
+      name: class.into(),
+      params,
+    })),
+  }))]
+}
+
+fn named(args: Vec<(&str, Expr)>) -> NewArgs {
+  NewArgs::Named(args.into_iter().map(|(n, e)| (n.to_string(), e)).collect())
+}
+
+#[test]
+fn new_with_named_arguments() {
+  assert_eq!(
+    *parse("const x = new A(a = 1, b = 2)"),
+    const_new("A", named(vec![("a", lit(1)), ("b", lit(2))]))
+  );
+}
+
+#[test]
+fn named_arguments_can_nest_and_span_lines() {
+  let inner = Expr::Class(ExprClass {
+    name: "B".into(),
+    params: named(vec![("c", lit(3))]),
+  });
+  assert_eq!(
+    *parse("const x = new A(\n  a = new B(c = 3),\n  b = 2\n)"),
+    const_new("A", named(vec![("a", inner), ("b", lit(2))]))
+  );
+}
 
 #[test]
 fn test_array_parse() {
@@ -166,19 +205,19 @@ fn test_nested_object_instantiation() {
       name: "nested".into(),
       expr: Box::new(Expr::Class(ExprClass {
         name: "Outer".into(),
-        params: vec![
+        params: NewArgs::Positional(vec![
           Expr::Class(ExprClass {
             name: "Inner".into(),
-            params: vec![
+            params: NewArgs::Positional(vec![
               Expr::Lit(ExprLit { value: 1.into() }),
               Expr::Lit(ExprLit { value: 2.into() }),
-            ]
+            ])
           }),
           Expr::Class(ExprClass {
             name: "Another".into(),
-            params: vec![]
+            params: NewArgs::Positional(vec![])
           }),
-        ]
+        ])
       }))
     }))]
   );

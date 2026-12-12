@@ -3,7 +3,7 @@
 use hashbrown::{HashMap, HashSet};
 use wollok_ast::{
   ast::Stmt,
-  expr::{Block, Expr},
+  expr::{Block, Expr, NewArgs},
   item::Item,
 };
 use wollok_common::ast::{BinaryOp, UnaryOp};
@@ -161,7 +161,14 @@ impl MethodCompiler<'_> {
       Expr::Field(field) => self.compile_field_read(&field.base, &field.name)?,
       Expr::Assign(assign) => self.compile_assign(&assign.left, &assign.right)?,
       Expr::Call(call) => self.compile_call(&call.callee, &call.args)?,
-      Expr::Class(new_expr) => self.compile_new(&new_expr.name, &new_expr.params)?,
+      Expr::Class(new_expr) => match &new_expr.params {
+        NewArgs::Positional(args) => self.compile_new(&new_expr.name, args)?,
+        NewArgs::Named(_) => {
+          return Err(CompileError::Unsupported(
+            "named constructor args".to_string(),
+          ));
+        }
+      },
       Expr::If(if_expr) => self.compile_if(
         &if_expr.condition,
         &if_expr.then,

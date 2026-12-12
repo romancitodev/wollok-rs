@@ -87,6 +87,11 @@ impl<'i> Ast<'i> {
     self.peek_ref().map(|t| &t.token)
   }
 
+  #[must_use]
+  pub fn peek_nth(&self, n: usize) -> Option<&Token> {
+    self.tokens.get(self.pos + n).map(|t| &t.token)
+  }
+
   /// Moves past the next token, which the caller has already looked at.
   pub fn bump(&mut self) {
     if let Some(token) = self.tokens.get(self.pos) {

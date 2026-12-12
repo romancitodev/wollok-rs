@@ -44,7 +44,6 @@ pub enum Expr {
   // While(ExprWhile),
   Self_,
   Super_,
-  New(ExprNew),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -157,14 +156,6 @@ pub struct ExprUnary {
   pub expr: Box<Expr>,
 }
 
-// Expresiones específicas de Wollok
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExprNew {
-  pub class_name: String,
-  pub args: Vec<Expr>,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprObject {
   pub fields: Vec<Expr>,
@@ -173,7 +164,13 @@ pub struct ExprObject {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprClass {
   pub name: String,
-  pub params: Vec<Expr>,
+  pub params: NewArgs,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum NewArgs {
+  Positional(Vec<Expr>),
+  Named(Vec<(String, Expr)>),
 }
 
 impl Display for Expr {
@@ -201,7 +198,6 @@ impl Display for Expr {
       Expr::Unary(expr) => expr,
       Expr::Self_ => &"self",
       Expr::Super_ => &"super",
-      Expr::New(expr) => expr,
     };
     write!(f, "{v}")
   }
@@ -301,10 +297,22 @@ impl Display for ExprClass {
     write!(f, "{}", "(expr) ".yellow())?;
     write!(f, "{}{}", "new ".magenta(), self.name.cyan())?;
     write!(f, "(")?;
-    for (i, param) in self.params.iter().enumerate() {
-      write!(f, "{param}")?;
-      if i < self.params.len() - 1 {
-        write!(f, ", ")?;
+    match &self.params {
+      NewArgs::Positional(args) => {
+        for (i, param) in args.iter().enumerate() {
+          write!(f, "{param}")?;
+          if i < args.len() - 1 {
+            write!(f, ", ")?;
+          }
+        }
+      }
+      NewArgs::Named(args) => {
+        for (i, (name, param)) in args.iter().enumerate() {
+          write!(f, "{} = {}", name.cyan(), param)?;
+          if i < args.len() - 1 {
+            write!(f, ", ")?;
+          }
+        }
       }
     }
     write!(f, ")")
@@ -431,20 +439,6 @@ impl Display for ExprTuple {
 impl Display for ExprUnary {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     write!(f, "{}{}", self.op, self.expr)
-  }
-}
-
-impl Display for ExprNew {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    write!(f, "{}{}", "new ".magenta(), self.class_name.cyan())?;
-    write!(f, "(")?;
-    for (i, arg) in self.args.iter().enumerate() {
-      write!(f, "{arg}")?;
-      if i < self.args.len() - 1 {
-        write!(f, ", ")?;
-      }
-    }
-    write!(f, ")")
   }
 }
 

@@ -15,7 +15,7 @@ use crate::{
   ast::Stmt,
   expr::{
     Block, Expr, ExprAssign, ExprBinary, ExprCall, ExprCatch, ExprClosure, ExprField, ExprIf,
-    ExprLit, ExprReturn, ExprTry, ExprTryBlock, ExprUnary,
+    ExprLit, ExprReturn, ExprTry, ExprTryBlock, ExprUnary, NewArgs,
   },
   source::{Ast, string_text, token_text},
 };
@@ -24,6 +24,28 @@ impl Ast<'_> {
   /// Parses a complete expression, handling assignments and primary expressions
   pub(crate) fn parse_expr(&mut self) -> Expr {
     self.parse_assignment_expr()
+  }
+
+  pub(crate) fn parse_new_args(&mut self) -> NewArgs {
+    self.expect_token(&T!(OpenParen));
+    self.skip_trivia();
+
+    let named = self.peek_token() == Some(&Token::Ident) && self.peek_nth(1) == Some(&T!(Equals));
+
+    if named {
+      NewArgs::Named(self.parse_separated_list(
+        |p| {
+          let name = p.expect_ident("expected named argument name");
+          p.expect_token(&T!(Equals));
+          let value = p.parse_expr();
+          (name, value)
+        },
+        &T!(Comma),
+        &T!(CloseParen),
+      ))
+    } else {
+      NewArgs::Positional(self.parse_separated_list(Ast::parse_expr, &T!(Comma), &T!(CloseParen)))
+    }
   }
 
   /// Parses assignment expressions (e.g., `variable = value`)
@@ -151,7 +173,7 @@ impl Ast<'_> {
       }
       kw!(New) => {
         let name = self.expect_ident("Expected class name");
-        let params = self.parse_params();
+        let params = self.parse_new_args();
         Expr::Class(crate::expr::ExprClass { name, params })
       }
       kw!(This) => Expr::Self_,
