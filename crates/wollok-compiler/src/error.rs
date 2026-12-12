@@ -10,6 +10,11 @@ pub enum CompileError {
   MustOverride(String),
   /// A singleton `object` whose `initialize` takes parameters.
   ObjectInitializeParams(String),
+  InitializeArity {
+    class: String,
+    expected: u8,
+    got: usize,
+  },
 }
 
 impl std::fmt::Display for CompileError {
@@ -24,6 +29,16 @@ impl std::fmt::Display for CompileError {
       CompileError::MustOverride(name) => write!(f, "must override: {name}"),
       CompileError::ObjectInitializeParams(name) => {
         write!(f, "object {name}: initialize can't take parameters")
+      }
+      CompileError::InitializeArity {
+        class,
+        expected,
+        got,
+      } => {
+        write!(
+          f,
+          "initialize arity mismatch: class {class}, expected {expected}, got {got}"
+        )
       }
     }
   }

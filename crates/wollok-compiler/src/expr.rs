@@ -311,18 +311,28 @@ impl MethodCompiler<'_> {
       .get(name)
       .ok_or_else(|| CompileError::UndefinedName(name.to_string()))?
       .id;
-    for param in params {
-      self.compile_expr(param)?;
-    }
+
     let arg_count = u8::try_from(params.len())
       .map_err(|_| CompileError::Unsupported("more than 255 constructor args".to_string()))?;
+
+    let expected = self.classes[name].init_arity;
+    if arg_count != expected.unwrap_or(0) {
+      return Err(CompileError::InitializeArity {
+        class: name.to_string(),
+        expected: expected.unwrap_or(0),
+        got: params.len(),
+      });
+    }
     self.emit(Instr::NewInstance {
       class: class_id,
-      arg_count,
+      arg_count: 0,
     });
-    if let Some(0) = self.classes[name].init_arity {
-      self.emit(Instr::Dup);
-      self.emit_send("initialize", 0);
+    if let Some(n) = expected {
+      self.emit(Instr::Dup); // dupping the receiver to pass it to `initialize`
+      for param in params {
+        self.compile_expr(param)?;
+      }
+      self.emit_send("initialize", n);
       self.emit(Instr::Pop);
     }
 

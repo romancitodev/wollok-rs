@@ -431,6 +431,96 @@ fn an_object_initialize_takes_no_arguments() {
 }
 
 #[test]
+fn new_passes_its_arguments_to_initialize() {
+  check(&[
+    // the defaults run first, then initialize sees the argument
+    (
+      "class A {
+        let x = 1
+        method initialize(v) { x = x + v }
+        method f() = x
+      }
+      new A(5).f()",
+      "6",
+    ),
+    // arguments keep their positions
+    (
+      "class A {
+        let x = 0
+        method initialize(a, b) { x = a * 10 + b }
+        method f() = x
+      }
+      new A(1, 2).f()",
+      "12",
+    ),
+    // an argument can itself be a `new`, and the stack stays balanced
+    (
+      "class A {
+        let x = 0
+        method initialize(v) { x = v }
+        method f() = x
+      }
+      class B {
+        let a = null
+        method initialize(other) { a = other }
+        method f() = a.f()
+      }
+      new B(new A(8)).f() + 1",
+      "9",
+    ),
+    // inherited initialize takes arguments too
+    (
+      "class A {
+        let x = 0
+        method initialize(v) { x = v }
+        method f() = x
+      }
+      class B inherits A {}
+      new B(4).f()",
+      "4",
+    ),
+  ]);
+}
+
+#[test]
+fn new_checks_the_arguments_against_initialize() {
+  let arity = |class: &str, expected: u8, got: usize| {
+    Some(CompileError::InitializeArity {
+      class: class.to_string(),
+      expected,
+      got,
+    })
+  };
+  // no initialize at all, but arguments
+  assert_eq!(compile("class A {}\nnew A(1)").1.err(), arity("A", 0, 1));
+  // initialize(x) called without arguments
+  assert_eq!(
+    compile("class A { method initialize(x) {} }\nnew A()")
+      .1
+      .err(),
+    arity("A", 1, 0)
+  );
+  // too many
+  assert_eq!(
+    compile("class A { method initialize(x) {} }\nnew A(1, 2)")
+      .1
+      .err(),
+    arity("A", 1, 2)
+  );
+  // the child's own initialize shadows the parent's, arity included
+  assert_eq!(
+    compile(
+      "class A { method initialize(x) {} }
+      class B inherits A { override method initialize(a, b) {} }
+      new B(1)"
+    )
+    .1
+    .err(),
+    arity("B", 2, 1)
+  );
+}
+
+#[test]
 fn subclasses_inherit_and_override_methods() {
   check(&[(
     "class A { method f() = 1\nmethod g() = 2 }
