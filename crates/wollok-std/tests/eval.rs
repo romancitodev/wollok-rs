@@ -291,9 +291,23 @@ class B inherits A { property x = 2 }",
 
   // `override native` links exactly like `native`: no Rust function, no compile
   assert_eq!(
-    compile("class A { override native method fly() }").1.err(),
-    Some(CompileError::MissingNative("A.fly/0".to_string())),
+    compile("class A { method fly() = 1 }\nclass B inherits A { override native method fly() }")
+      .1
+      .err(),
+    Some(CompileError::MissingNative("B.fly/0".to_string())),
   );
+
+  // override needs a parent method with the same name and arity
+  for src in [
+    "class A { override method f() = 1 }",
+    "class A { method f(x) = 1 }\nclass B inherits A { override method f() = 2 }",
+  ] {
+    assert_eq!(
+      compile(src).1.err(),
+      Some(CompileError::UnknownOverride("f".to_string())),
+      "source: {src}"
+    );
+  }
 }
 
 #[test]
@@ -582,7 +596,7 @@ fn new_checks_the_arguments_against_initialize() {
   assert_eq!(
     compile(
       "class A { method initialize(x) {} }
-      class B inherits A { override method initialize(a, b) {} }
+      class B inherits A { method initialize(a, b) {} }
       new B(1)"
     )
     .1

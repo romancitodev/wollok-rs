@@ -8,6 +8,7 @@ pub enum CompileError {
   MissingNative(String),
   AssignToConst(String),
   MustOverride(String),
+  UnknownOverride(String),
   /// A singleton `object` whose `initialize` takes parameters.
   ObjectInitializeParams(String),
   InitializeArity {
@@ -27,6 +28,7 @@ impl std::fmt::Display for CompileError {
       CompileError::MissingNative(name) => write!(f, "missing native: {name}"),
       CompileError::AssignToConst(name) => write!(f, "assign to const: {name}"),
       CompileError::MustOverride(name) => write!(f, "must override: {name}"),
+      CompileError::UnknownOverride(name) => write!(f, "unknown override: {name}"),
       CompileError::ObjectInitializeParams(name) => {
         write!(f, "object {name}: initialize can't take parameters")
       }
@@ -61,6 +63,7 @@ mod tests {
       (MissingNative(s("x")), "missing native: x"),
       (AssignToConst(s("x")), "assign to const: x"),
       (MustOverride(s("x")), "must override: x"),
+      (UnknownOverride(s("x")), "unknown override: x"),
       (
         ObjectInitializeParams(s("o")),
         "object o: initialize can't take parameters",

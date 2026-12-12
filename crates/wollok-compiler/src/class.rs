@@ -229,6 +229,12 @@ impl ClassCompiler<'_> {
         .id_of(&method.signature.ident, arity)
         .is_some_and(|id| vtable.contains_key(&id));
 
+      if !exists && is_overriding {
+        return Err(CompileError::UnknownOverride(
+          method.signature.ident.clone(),
+        ));
+      }
+
       if exists && !is_overriding {
         return Err(CompileError::MustOverride(method.signature.ident.clone()));
       }
