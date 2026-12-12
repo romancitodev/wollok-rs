@@ -102,3 +102,19 @@ fn runtime_errors_fail_and_name_what_went_wrong() {
     }
   }
 }
+
+#[test]
+fn no_file_or_a_missing_file_fails_without_output() {
+  let missing = format!("{}/does_not_exist.wlk", env!("CARGO_TARGET_TMPDIR"));
+
+  for args in [vec![], vec![missing]] {
+    let output = Command::new(env!("CARGO_BIN_EXE_wollok_rs"))
+      .args(&args)
+      .env_remove("RUST_LOG")
+      .output()
+      .unwrap();
+
+    assert!(!output.status.success(), "args: {args:?}");
+    assert_eq!(stdout(&output), Vec::<&str>::new(), "args: {args:?}");
+  }
+}

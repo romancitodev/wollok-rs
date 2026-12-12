@@ -86,6 +86,16 @@ fn literals_and_operators() {
 }
 
 #[test]
+fn a_method_with_no_value_returns_null() {
+  check(&[
+    // the body ends in a declaration, or in a bare `return`
+    ("object o { method f() { let x = 1 } }\no.f()", "null"),
+    ("object o { method f() { const x = 1 } }\no.f()", "null"),
+    ("object o { method f() { return } }\no.f()", "null"),
+  ]);
+}
+
+#[test]
 fn strings_and_to_string() {
   check(&[
     ("\"foo\" + \"bar\"", "\"foobar\""),
@@ -201,6 +211,20 @@ fn objects_fields_and_messages() {
       "55",
     ),
     ("class P { const property x = 7 } new P().x()", "7"),
+    // a param or local hides the field of the same name, also when assigned
+    (
+      "class A {
+        let x = 1
+        method shadowed(x) { x = x + 10
+return x }
+        method local() { const x = 9
+return x }
+        method field() = x
+      }
+      const a = new A()
+      a.shadowed(5) * 1000 + a.local() * 10 + a.field()",
+      "15091",
+    ),
     // singletons are visible from methods, even if declared later
     (
       "object a { method f() = b.g() }
@@ -225,6 +249,8 @@ fn objects_fields_and_messages() {
 fn compile_errors() {
   let undefined = |name: &str| CompileError::UndefinedName(name.to_string());
   let duplicate = |name: &str| CompileError::DuplicateClass(name.to_string());
+  let dup_field = |name: &str| CompileError::DuplicateField(name.to_string());
+  let must_override = |name: &str| CompileError::MustOverride(name.to_string());
 
   for (src, expected) in [
     ("nope", undefined("nope")),
@@ -234,6 +260,28 @@ fn compile_errors() {
     ("class A {} class A {}", duplicate("A")),
     ("class A {} object A {}", duplicate("A")),
     ("class Object {}", duplicate("Object")),
+    (
+      "class A { let x = 1
+let x = 2 }",
+      dup_field("x"),
+    ),
+    // an inherited field counts too
+    (
+      "class A { let x = 1 }
+class B inherits A { let x = 2 }",
+      dup_field("x"),
+    ),
+    (
+      "class A { method f() = 1 }
+class B inherits A { method f() = 2 }",
+      must_override("f"),
+    ),
+    // a property's getter is a method too
+    (
+      "class A { method x() = 1 }
+class B inherits A { property x = 2 }",
+      must_override("x"),
+    ),
   ] {
     assert_eq!(compile(src).1.err(), Some(expected), "source: {src}");
   }
@@ -246,6 +294,29 @@ fn compile_errors() {
     compile("class A { override native method fly() }").1.err(),
     Some(CompileError::MissingNative("A.fly/0".to_string())),
   );
+}
+
+#[test]
+fn unsupported_constructs_are_compile_errors() {
+  // each prefix is its own rejection site, so a plain `Unsupported` is not enough
+  for (src, site) in [
+    ("object o { method f() { class A {} } }", "statement inside"),
+    ("1 = 2", "assignment target"),
+    (
+      "object o { method f() = 1 }
+o.f()()",
+      "call target",
+    ),
+    ("object o { method f() = super.f() }", "super"),
+    // closures stay unsupported until the compiler grows them
+    ("{ 1 }", "expression"),
+  ] {
+    let err = compile(src).1.err();
+    assert!(
+      matches!(&err, Some(CompileError::Unsupported(msg)) if msg.starts_with(site)),
+      "source: {src}, got {err:?}"
+    );
+  }
 }
 
 #[test]

@@ -94,3 +94,11 @@ fn pow_is_right_associative_and_binds_tighter_than_modulo() {
   assert_eq!(parse("2 ** 3 ** 2"), parse("2 ** (3 ** 2)"));
   assert_eq!(parse("2 ** 3 % 2"), parse("(2 ** 3) % 2"));
 }
+
+#[test]
+fn an_identifier_in_parens_or_braces_is_not_always_a_closure() {
+  // `(a ...` and `{ a ...` look like a signature until the arrow is missing
+  assert_eq!(parse("const r = (a + 1)"), parse("const r = a + 1"));
+  assert_eq!(parse("const r = (a) * 2"), parse("const r = a * 2"));
+  assert_eq!(parse("const r = { a + 1 }"), parse("const r = () => a + 1"));
+}

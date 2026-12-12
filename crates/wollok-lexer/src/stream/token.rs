@@ -433,6 +433,58 @@ class Deposito {
   }
 
   #[test]
+  fn what_a_token_prints_is_what_the_lexer_reads() {
+    use crate::token::{Keyword::*, Punctuation::*};
+
+    let keywords = [
+      Const, Let, If, Else, Object, Class, Method, Import, Describe, Assert, Test, This, Property,
+      Super, Return, New, Override, Mixin, Inherits, Fallible, Try, Abstract, With, Catch, Native,
+    ];
+    let punctuation = [
+      Comma,
+      Semicolon,
+      Colon,
+      Dot,
+      Dollar,
+      Hash,
+      Plus,
+      Minus,
+      Multiply,
+      Div,
+      Modulo,
+      Pow,
+      Lt,
+      Le,
+      Gt,
+      Ge,
+      BitAnd,
+      BitOr,
+      Equals,
+      Eq,
+      Ne,
+      And,
+      Or,
+      Bang,
+      FatArrow,
+      Newline,
+      OpenBrace,
+      CloseBrace,
+      OpenParen,
+      CloseParen,
+      OpenSquareBracket,
+      CloseSquareBracket,
+    ];
+    let tokens = keywords
+      .into_iter()
+      .map(Token::Keyword)
+      .chain(punctuation.into_iter().map(Token::Punctuation));
+
+    for token in tokens {
+      assert_eq!(lex2(&token.to_string()), vec![token.clone()], "{token:?}");
+    }
+  }
+
+  #[test]
   fn keywords_need_a_word_boundary() {
     let src = "self selfie true trueValue null nullable";
     let tokens = lex2(src);

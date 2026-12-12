@@ -54,7 +54,14 @@ fn abstract_methods() {
 
 #[test]
 fn fallible_methods() {
-  parse("class C { fallible method riesgoso() = false }");
+  let class = parse_class(
+    "class C {
+  fallible method a() = false
+  override fallible method b() = false
+}",
+  );
+  assert_eq!(prefixed(&class, 0).prefix, Prefix::Fallible);
+  assert_eq!(prefixed(&class, 1).prefix, Prefix::OverrideFallible);
 }
 
 #[test]
