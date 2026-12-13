@@ -6,7 +6,7 @@ use wollok_ast::{
   item::{Item, ItemClass, ItemMethod, ItemObject, ItemProperty, Prefix},
 };
 use wollok_vm::{
-  bytecode::{GlobalIdx, Instr, MethodNameIdx, SlotIdx},
+  bytecode::{GlobalIdx, Instr, InstrIdx, MethodNameIdx, SlotIdx},
   dispatch::MethodRef,
   heap::{ClassId, FieldIdx},
   method::Method,
@@ -17,6 +17,8 @@ use wollok_vm::{
 use tracing::info;
 
 use crate::{error::CompileError, expr::MethodCompiler};
+
+const MAX_FIELDS: u32 = 63;
 
 #[derive(Debug)]
 pub(crate) struct ClassInfo<'a> {
@@ -272,19 +274,45 @@ impl ClassCompiler<'_> {
     item: &ClassLike,
   ) -> Result<Option<MethodRef>, CompileError> {
     let info = &self.classes[item.name()];
-    if info.fields.is_empty() {
+    let n = u32::try_from(info.fields.len()).unwrap();
+
+    if n == 0 {
       return Ok(None);
     }
 
-    let mut mc = MethodCompiler::new(self.program, self.classes, self.globals, Some(info), 0);
+    if n > MAX_FIELDS {
+      return Err(CompileError::Unsupported(format!(
+        "more than {MAX_FIELDS} fields in {}",
+        item.name()
+      )));
+    }
 
-    for (idx, field) in info.fields.iter().enumerate() {
+    let arity = u8::try_from(n + 1).unwrap();
+    let mut mc = MethodCompiler::new(
+      self.program,
+      self.classes,
+      self.globals,
+      Some(info),
+      u32::from(arity),
+    );
+
+    for i in 0..n {
+      mc.emit(Instr::LoadLocal(SlotIdx(i + 1)));
+      mc.emit(Instr::StoreField(FieldIdx(i)));
+    }
+
+    for (i, field) in info.fields.iter().enumerate() {
+      let skip = mc.emit(Instr::JumpIfSet {
+        bit: u8::try_from(i).unwrap(),
+        target: InstrIdx(0),
+      });
       mc.compile_expr(field.init)?;
-      mc.emit(Instr::StoreField(FieldIdx(u32::try_from(idx).unwrap())));
+      mc.emit(Instr::StoreField(FieldIdx(u32::try_from(i).unwrap())));
+      mc.patch_to_here(skip);
     }
     mc.emit(Instr::PushNull);
     mc.emit(Instr::Return);
-    let extra_locals = mc.next_slot;
+    let extra_locals = mc.next_slot - u32::from(arity);
     let code = mc.code;
 
     // Bracketed, arity-0 synthetic name: no user selector can ever collide
@@ -293,12 +321,12 @@ impl ClassCompiler<'_> {
       .program
       .selectors
       .intern(&format!("<init:{}>", item.name()), 0);
-    Ok(Some(self.program.methods.define(Method {
+    Ok(Some(self.program.methods.define(Method::new(
       selector,
-      arity: 0,
+      arity,
       extra_locals,
       code,
-    })))
+    ))))
   }
 }
 

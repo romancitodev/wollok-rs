@@ -83,6 +83,15 @@ pub enum Instr {
   NewInstance {
     class: ClassId,
   },
+
+  RunCtor {
+    class: ClassId,
+  },
+  JumpIfSet {
+    bit: u8,
+    target: InstrIdx,
+  },
+
   NewArray(ClassId, u32),
   NewSet(ClassId, u32),
   NewClosure(ClosureIdx),

@@ -172,9 +172,6 @@ impl Vm {
           let obj = self
             .heap
             .alloc(*class, vec![Value::Null; field_count as usize]);
-          if let Some(ctor) = program.classes.ctor(*class) {
-            self.run_method(program, ctor, Value::from(obj), vec![]);
-          }
           frame.push(Value::from(obj));
         }
 
@@ -185,6 +182,27 @@ impl Vm {
           }
           let obj = self.heap.alloc(*class, elements);
           frame.push(Value::from(obj));
+        }
+
+        Instr::RunCtor { class } => {
+          let n = program.classes.field_count(*class) as usize;
+          let mut args = vec![Value::Null; n + 1];
+
+          for slot in args.iter_mut().rev() {
+            *slot = frame.pop();
+          }
+
+          let obj = frame.pop();
+          let ctor = program.classes.ctor(*class).expect("class has no ctor");
+          self.run_method(program, ctor, obj, args);
+          frame.push(obj);
+        }
+
+        Instr::JumpIfSet { bit, target } => {
+          let mask = frame.locals[0].as_int().expect("local 0 is not an int");
+          if (mask >> bit) & 1 == 1 {
+            frame.ip = target.0 as usize;
+          }
         }
 
         other => todo!("instruction not implemented yet: {other:?}"),

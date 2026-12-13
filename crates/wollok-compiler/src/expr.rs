@@ -69,12 +69,27 @@ impl MethodCompiler<'_> {
     self.code.len() - 1
   }
 
+  /// Runs the field defaults of a freshly allocated instance: mask 0 (no
+  /// field given) and a `null` per field. Emits nothing for a class without
+  /// fields, since it has no ctor.
+  pub(crate) fn emit_default_ctor(&mut self, class: wollok_vm::heap::ClassId, field_count: usize) {
+    if field_count == 0 {
+      return;
+    }
+    self.compile_lit(&Literal::Integer(0));
+    for _ in 0..field_count {
+      self.emit(Instr::PushNull);
+    }
+    self.emit(Instr::RunCtor { class });
+  }
+
   /// Patches a previously emitted `Jump`/`JumpIfFalse` at `idx` to land
   /// on the next instruction that gets emitted.
-  fn patch_to_here(&mut self, idx: usize) {
-    let target = InstrIdx(u32::try_from(self.code.len()).unwrap());
+  pub(crate) fn patch_to_here(&mut self, idx: usize) {
+    let here = InstrIdx(u32::try_from(self.code.len()).unwrap());
     match &mut self.code[idx] {
-      Instr::Jump(t) | Instr::JumpIfFalse(t) => *t = target,
+      Instr::Jump(t) | Instr::JumpIfFalse(t) => *t = here,
+      Instr::JumpIfSet { target, .. } => *target = here,
       other => unreachable!("patch_to_here on a non-jump instruction: {other:?}"),
     }
   }
@@ -331,6 +346,7 @@ impl MethodCompiler<'_> {
       });
     }
     self.emit(Instr::NewInstance { class: class_id });
+    self.emit_default_ctor(class_id, self.classes[name].fields.len());
     if let Some(n) = expected {
       self.emit(Instr::Dup); // dupping the receiver to pass it to `initialize`
       for param in params {
