@@ -879,3 +879,38 @@ fn more_than_63_fields_is_a_compile_error() {
   let src = format!("object o {{\n{}}}\n1", fields("a", 64));
   assert_eq!(compile(&src).1.err(), too_many("o"));
 }
+
+#[test]
+fn super_calls_the_parent_version_of_the_method() {
+  check(&[
+    // un nivel, sin args
+    (
+      "class A { method f() = 1 }
+      class B inherits A { override method f() = super() + 10 }
+      new B().f()",
+      "11",
+    ),
+    // con args
+    (
+      "class A { method f(x) = x * 2 }
+      class B inherits A { override method f(x) = super(x + 1) }
+      new B().f(4)",
+      "10",
+    ),
+    // tres niveles: resuelve contra la clase donde esta escrito, no contra el receptor
+    (
+      "class A { method f() = 1 }
+      class B inherits A { override method f() = super() + 10 }
+      class C inherits B { override method f() = super() + 100 }
+      new C().f()",
+      "111",
+    ),
+    // forma super.f()
+    (
+      "class A { method f() = 1 }
+      class B inherits A { override method f() = super.f() + 10 }
+      new B().f()",
+      "11",
+    ),
+  ]);
+}
