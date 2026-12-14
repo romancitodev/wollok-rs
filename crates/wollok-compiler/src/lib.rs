@@ -187,7 +187,7 @@ fn compile_main(
     let slot = globals[item.name()];
 
     mc.emit(Instr::NewInstance { class: info.id });
-    mc.emit_default_ctor(info.id, info.fields.len());
+    mc.emit_ctor(info.id, &vec![None; info.fields.len()])?;
 
     match info.init_arity {
       Some(0) => {

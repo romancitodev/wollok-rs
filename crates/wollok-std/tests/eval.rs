@@ -718,3 +718,118 @@ fn class_name_is_the_receivers_own_class() {
     ),
   ]);
 }
+
+#[test]
+fn new_with_named_arguments_assigns_fields() {
+  check(&[
+    // a given field replaces its default, the others keep theirs
+    (
+      "class P {
+        let x = 1
+        let y = 2
+        method s() = x * 10 + y
+      }
+      new P(x = 5).s()",
+      "52",
+    ),
+    // order in the `new` doesn't matter
+    (
+      "class P {
+        let x = 1
+        let y = 2
+        method s() = x * 10 + y
+      }
+      new P(y = 3, x = 4).s()",
+      "43",
+    ),
+    // a const can be given in the `new`
+    ("class P { const property x = 1 }\nnew P(x = 7).x()", "7"),
+    // an inherited field can be given too
+    (
+      "class A { let x = 1 }
+      class B inherits A {
+        let y = 2
+        method s() = x * 10 + y
+      }
+      new B(x = 5).s()",
+      "52",
+    ),
+    // `x = null` counts as given
+    ("class P { property x = 1 }\nnew P(x = null).x()", "null"),
+    // a default can read a field that was given
+    (
+      "class P {
+        let x = 1
+        let d = x * 2
+        method d() = d
+      }
+      new P(x = 5).d()",
+      "10",
+    ),
+    // the default of a given field is never evaluated
+    (
+      "object c {
+        let n = 0
+        method hit() {
+          n = n + 1
+          return n
+        }
+        method n() = n
+      }
+      class P { let x = c.hit() }
+      const a = new P(x = 5)
+      const b = new P()
+      c.n()",
+      "1",
+    ),
+    // initialize runs after the given fields are set
+    (
+      "class Q {
+        let z = 5
+        method initialize() { z = z + 1 }
+        method z() = z
+      }
+      new Q(z = 7).z()",
+      "8",
+    ),
+  ]);
+}
+
+#[test]
+fn new_with_named_arguments_is_checked() {
+  let unknown = |class: &str, field: &str| {
+    Some(CompileError::UnknownField {
+      class: class.to_string(),
+      field: field.to_string(),
+    })
+  };
+  assert_eq!(
+    compile("class P { let x = 1 }\nnew P(z = 1)").1.err(),
+    unknown("P", "z")
+  );
+  // a class without fields has nothing to name
+  assert_eq!(
+    compile("class A {}\nnew A(x = 1)").1.err(),
+    unknown("A", "x")
+  );
+  // the same field twice
+  assert_eq!(
+    compile("class P { let x = 1 }\nnew P(x = 1, x = 2)")
+      .1
+      .err(),
+    Some(CompileError::DuplicateField("x".to_string()))
+  );
+  // named arguments are not parameters of initialize, so it can't take any
+  assert_eq!(
+    compile("class A { let y = 1\nmethod initialize(x) {} }\nnew A(y = 1)")
+      .1
+      .err(),
+    Some(CompileError::InitializeArity {
+      class: "A".to_string(),
+      expected: 1,
+      got: 0,
+    })
+  );
+  // positional first, then a name: not a valid mix
+  assert!(compile("class P { let y = 1 }\nnew P(1, y = 2)").1.is_err());
+}

@@ -11,13 +11,39 @@ use wollok_lexer::token::Literal;
 use wollok_vm::{
   bytecode::{ConstIdx, GlobalIdx, Instr, InstrIdx, SlotIdx, ToInstruction},
   dispatch::CacheSlotIdx,
-  heap::FieldIdx,
+  heap::{ClassId, FieldIdx},
   program::Program,
   strings::StringTable,
   value::Value,
 };
 
 use crate::{class::ClassInfo, error::CompileError};
+
+fn resolve_named<'a>(
+  info: &ClassInfo,
+  class: &str,
+  args: &'a [(String, Expr)],
+) -> Result<Vec<Option<&'a Expr>>, CompileError> {
+  let mut given = vec![None; info.fields.len()];
+
+  for (name, expr) in args {
+    let idx = info
+      .fields
+      .iter()
+      .position(|f| f.name == name)
+      .ok_or_else(|| CompileError::UnknownField {
+        class: class.to_owned(),
+        field: name.clone(),
+      })?;
+
+    if given[idx].is_some() {
+      return Err(CompileError::DuplicateField(name.clone()));
+    }
+
+    given[idx] = Some(expr);
+  }
+  Ok(given)
+}
 
 /// Compiles one method (or the synthetic top-level `main`) body into flat
 /// bytecode. Locals are a single flat namespace per method (no per-block
@@ -69,18 +95,33 @@ impl MethodCompiler<'_> {
     self.code.len() - 1
   }
 
-  /// Runs the field defaults of a freshly allocated instance: mask 0 (no
-  /// field given) and a `null` per field. Emits nothing for a class without
-  /// fields, since it has no ctor.
-  pub(crate) fn emit_default_ctor(&mut self, class: wollok_vm::heap::ClassId, field_count: usize) {
-    if field_count == 0 {
-      return;
+  pub(crate) fn emit_ctor(
+    &mut self,
+    class: ClassId,
+    given: &[Option<&Expr>],
+  ) -> Result<(), CompileError> {
+    if given.is_empty() {
+      return Ok(());
     }
-    self.compile_lit(&Literal::Integer(0));
-    for _ in 0..field_count {
-      self.emit(Instr::PushNull);
+
+    let mask = given
+      .iter()
+      .enumerate()
+      .filter(|(_, g)| g.is_some())
+      .fold(0, |m, (i, _)| m | (1 << i));
+    self.compile_lit(&Literal::Integer(mask));
+
+    for arg in given {
+      match arg {
+        Some(expr) => self.compile_expr(expr)?,
+        None => {
+          self.emit(Instr::PushNull);
+        }
+      }
     }
+
     self.emit(Instr::RunCtor { class });
+    Ok(())
   }
 
   /// Patches a previously emitted `Jump`/`JumpIfFalse` at `idx` to land
@@ -178,11 +219,7 @@ impl MethodCompiler<'_> {
       Expr::Call(call) => self.compile_call(&call.callee, &call.args)?,
       Expr::Class(new_expr) => match &new_expr.params {
         NewArgs::Positional(args) => self.compile_new(&new_expr.name, args)?,
-        NewArgs::Named(_) => {
-          return Err(CompileError::Unsupported(
-            "named constructor args".to_string(),
-          ));
-        }
+        NewArgs::Named(args) => self.compile_new_named(&new_expr.name, args)?,
       },
       Expr::If(if_expr) => self.compile_if(
         &if_expr.condition,
@@ -199,6 +236,32 @@ impl MethodCompiler<'_> {
       }
       Expr::Array(arr) => self.compile_array(&arr.elements)?,
       other => return Err(CompileError::Unsupported(format!("expression: {other:?}"))),
+    }
+    Ok(())
+  }
+
+  fn compile_new_named(&mut self, name: &str, args: &[(String, Expr)]) -> Result<(), CompileError> {
+    let info = self
+      .classes
+      .get(name)
+      .ok_or_else(|| CompileError::UndefinedName(name.to_string()))?;
+    let given = resolve_named(info, name, args)?;
+    let id = info.id;
+    let expected = info.init_arity;
+
+    if expected.unwrap_or(0) != 0 {
+      return Err(CompileError::InitializeArity {
+        class: name.to_string(),
+        expected: expected.unwrap_or(0),
+        got: 0,
+      });
+    }
+    self.emit(Instr::NewInstance { class: id });
+    self.emit_ctor(id, &given)?;
+    if expected.is_some() {
+      self.emit(Instr::Dup);
+      self.emit_send("initialize", 0);
+      self.emit(Instr::Pop);
     }
     Ok(())
   }
@@ -346,7 +409,8 @@ impl MethodCompiler<'_> {
       });
     }
     self.emit(Instr::NewInstance { class: class_id });
-    self.emit_default_ctor(class_id, self.classes[name].fields.len());
+    let none = vec![None; self.classes[name].fields.len()];
+    self.emit_ctor(class_id, &none)?;
     if let Some(n) = expected {
       self.emit(Instr::Dup); // dupping the receiver to pass it to `initialize`
       for param in params {

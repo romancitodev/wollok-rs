@@ -16,6 +16,10 @@ pub enum CompileError {
     expected: u8,
     got: usize,
   },
+  UnknownField {
+    class: String,
+    field: String,
+  },
 }
 
 impl std::fmt::Display for CompileError {
@@ -42,6 +46,9 @@ impl std::fmt::Display for CompileError {
           "initialize arity mismatch: class {class}, expected {expected}, got {got}"
         )
       }
+      CompileError::UnknownField { class, field } => {
+        write!(f, "unknown field: {field} in class {class}")
+      }
     }
   }
 }
@@ -64,6 +71,13 @@ mod tests {
       (AssignToConst(s("x")), "assign to const: x"),
       (MustOverride(s("x")), "must override: x"),
       (UnknownOverride(s("x")), "unknown override: x"),
+      (
+        UnknownField {
+          class: s("A"),
+          field: s("x"),
+        },
+        "unknown field: x in class A",
+      ),
       (
         ObjectInitializeParams(s("o")),
         "object o: initialize can't take parameters",
