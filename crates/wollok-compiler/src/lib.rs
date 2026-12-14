@@ -175,7 +175,7 @@ fn compile_main(
     .cloned()
     .collect();
 
-  let mut mc = MethodCompiler::new(program, classes, globals, None, 0);
+  let mut mc = MethodCompiler::new(program, classes, globals, None, None, 0);
 
   // Singletons are instantiated once, before any user code runs, and
   // bound to their reserved global slot — in file order.

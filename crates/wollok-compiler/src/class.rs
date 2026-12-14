@@ -293,6 +293,7 @@ impl ClassCompiler<'_> {
       self.classes,
       self.globals,
       Some(info),
+      None,
       u32::from(arity),
     );
 
@@ -409,7 +410,14 @@ pub(crate) fn compile_method(
   };
   let arity = param_count(method)?;
 
-  let mut mc = MethodCompiler::new(program, classes, globals, Some(info), u32::from(arity));
+  let mut mc = MethodCompiler::new(
+    program,
+    classes,
+    globals,
+    Some(info),
+    Some(method),
+    u32::from(arity),
+  );
   for (i, param) in method.signature.params.iter().enumerate() {
     mc.locals
       .insert(param.name.clone(), SlotIdx(u32::try_from(i).unwrap()));
@@ -420,9 +428,8 @@ pub(crate) fn compile_method(
   let code = mc.code;
 
   let selector = program.selectors.intern(&method.signature.ident, arity);
-  let method_ref = program
-    .methods
-    .define(Method::new(selector, arity, extra_locals, code));
+  let method = Method::new(selector, arity, extra_locals, code);
+  let method_ref = program.methods.define(method);
   vtable.insert(selector, method_ref);
   Ok(())
 }

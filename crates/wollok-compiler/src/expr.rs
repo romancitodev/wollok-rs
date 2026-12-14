@@ -4,7 +4,7 @@ use hashbrown::{HashMap, HashSet};
 use wollok_ast::{
   ast::Stmt,
   expr::{Block, Expr, NewArgs},
-  item::Item,
+  item::{Item, ItemMethod},
 };
 use wollok_common::ast::{BinaryOp, UnaryOp};
 use wollok_lexer::token::Literal;
@@ -59,6 +59,7 @@ pub(crate) struct MethodCompiler<'a> {
   /// enclosing class/method.
   globals: &'a HashMap<String, GlobalIdx>,
   current_class: Option<&'a ClassInfo<'a>>,
+  current_method: Option<&'a ItemMethod>,
   pub(crate) locals: HashMap<String, SlotIdx>,
   pub(crate) consts_slots: HashSet<SlotIdx>,
   pub(crate) next_slot: u32,
@@ -71,6 +72,7 @@ impl<'n> MethodCompiler<'n> {
     classes: &'n HashMap<String, ClassInfo>,
     globals: &'n HashMap<String, GlobalIdx>,
     current_class: Option<&'n ClassInfo>,
+    current_method: Option<&'n ItemMethod>,
     next_slot: u32,
   ) -> Self {
     Self {
@@ -81,6 +83,7 @@ impl<'n> MethodCompiler<'n> {
       classes,
       globals,
       current_class,
+      current_method,
       locals: HashMap::default(),
       consts_slots: HashSet::default(),
       next_slot,
@@ -229,11 +232,7 @@ impl MethodCompiler<'_> {
       Expr::Return(ret) => self.compile_return(ret.value.as_deref())?,
       Expr::Binary(bin) => self.compile_binary(&bin.left, &bin.right, &bin.op)?,
       Expr::Unary(un) => self.compile_unary(&un.op, &un.expr)?,
-      Expr::Super_ => {
-        return Err(CompileError::Unsupported(
-          "super (no SendSuper yet)".to_string(),
-        ));
-      }
+      Expr::Super_ => self.emit_super()?,
       Expr::Array(arr) => self.compile_array(&arr.elements)?,
       other => return Err(CompileError::Unsupported(format!("expression: {other:?}"))),
     }
@@ -369,25 +368,83 @@ impl MethodCompiler<'_> {
     Ok(())
   }
 
-  fn compile_call(&mut self, callee: &Expr, args: &[Expr]) -> Result<(), CompileError> {
-    let Expr::Field(field) = callee else {
-      return Err(CompileError::Unsupported(format!(
-        "call target: {callee:?}"
-      )));
-    };
+  fn emit_super(&mut self) -> Result<(), CompileError> {
+    todo!()
+  }
 
-    if matches!(*field.base, Expr::Self_) {
-      self.emit(Instr::PushSelf);
-    } else {
-      self.compile_expr(&field.base)?;
-    }
-    for arg in args {
-      self.compile_expr(arg)?;
-    }
-    let arg_count = u8::try_from(args.len())
-      .map_err(|_| CompileError::Unsupported("more than 255 args".to_string()))?;
-    self.emit_send(&field.name, arg_count);
+  fn emit_super_send(&mut self, name: &str, arg_count: u8) -> Result<(), CompileError> {
+    let method_name = self.selectors.intern(name, arg_count);
+    let cache_slot = CacheSlotIdx(*self.cache_slots);
+    *self.cache_slots += 1;
+    self.emit(Instr::SendSuper {
+      method_name,
+      arg_count,
+      cache_slot,
+    });
     Ok(())
+  }
+
+  /// Compiles a call expression, for example: `foo.bar(gaz)`.
+  ///
+  /// But this one has a little trick for `super` stuff, because we need to differenciate between:
+  /// `super()` itself, and `super.foo(bar)`.
+  ///
+  ///  why? because of the AST expression:
+  ///
+  /// ## `super()` emits this:
+  /// ```
+  /// Expr(Call(ExprCall { callee: Super_, args: [] }))
+  /// ```
+  ///
+  /// ## `super.foo(bar)` emits this:
+  /// ```
+  /// Expr(Call(ExprCall { callee: Field(ExprField { base: Super_, name: "foo "}), args: [bar] }))
+  /// ```
+  ///
+  /// So, this method needs to handle both cases.
+  fn compile_call(&mut self, callee: &Expr, args: &[Expr]) -> Result<(), CompileError> {
+    match callee {
+      Expr::Field(field) => {
+        if matches!(*field.base, Expr::Self_ | Expr::Super_) {
+          self.emit(Instr::PushSelf);
+        } else {
+          self.compile_expr(&field.base)?;
+        }
+        for arg in args {
+          self.compile_expr(arg)?;
+        }
+        let arg_count = u8::try_from(args.len())
+          .map_err(|_| CompileError::Unsupported("more than 255 args".to_string()))?;
+
+        if matches!(*field.base, Expr::Super_) {
+          self.emit_super_send(&field.name, arg_count)?;
+        } else {
+          self.emit_send(&field.name, arg_count);
+        }
+        Ok(())
+      }
+      Expr::Super_ => {
+        self.emit(Instr::PushSelf);
+        for arg in args {
+          self.compile_expr(arg)?;
+        }
+        let arg_count = u8::try_from(args.len())
+          .map_err(|_| CompileError::Unsupported("more than 255 args".to_string()))?;
+
+        let Some(method) = self.current_method else {
+          return Err(CompileError::Unsupported(
+            "super call outside of method".to_string(),
+          ));
+        };
+        self.emit_super_send(&method.signature.ident, arg_count)?;
+        Ok(())
+      }
+      _ => {
+        return Err(CompileError::Unsupported(format!(
+          "call target: {callee:?}"
+        )));
+      }
+    }
   }
 
   fn compile_new(&mut self, name: &str, params: &[Expr]) -> Result<(), CompileError> {
