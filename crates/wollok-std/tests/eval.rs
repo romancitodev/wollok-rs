@@ -831,5 +831,49 @@ fn new_with_named_arguments_is_checked() {
     })
   );
   // positional first, then a name: not a valid mix
-  assert!(compile("class P { let y = 1 }\nnew P(1, y = 2)").1.is_err());
+  assert_eq!(
+    compile("class P { let y = 1 }\nnew P(1, y = 2)").1.err(),
+    Some(CompileError::MixedArgs("P".to_string()))
+  );
+}
+
+fn fields(prefix: &str, count: usize) -> String {
+  (0..count)
+    .map(|i| format!("property {prefix}{i} = 0\n"))
+    .collect()
+}
+
+#[test]
+fn a_class_may_have_up_to_63_fields() {
+  // the last field is bit 62 of the mask
+  let src = format!(
+    "class A {{\n{}}}\nconst a = new A(a62 = 7)\na.a62() * 10 + a.a0()",
+    fields("a", 63)
+  );
+  assert_eq!(eval(&src), "70");
+}
+
+#[test]
+fn more_than_63_fields_is_a_compile_error() {
+  let too_many = |class: &str| {
+    Some(CompileError::Unsupported(format!(
+      "more than 63 fields in {class}"
+    )))
+  };
+
+  // the class is rejected even if nobody instantiates it
+  let src = format!("class A {{\n{}}}\n1", fields("a", 64));
+  assert_eq!(compile(&src).1.err(), too_many("A"));
+
+  // inherited fields count: 40 + 24
+  let src = format!(
+    "class A {{\n{}}}\nclass B inherits A {{\n{}}}\n1",
+    fields("a", 40),
+    fields("b", 24)
+  );
+  assert_eq!(compile(&src).1.err(), too_many("B"));
+
+  // and so does a singleton
+  let src = format!("object o {{\n{}}}\n1", fields("a", 64));
+  assert_eq!(compile(&src).1.err(), too_many("o"));
 }

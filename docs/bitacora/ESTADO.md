@@ -9,7 +9,7 @@ Hito 1: herencia clásica al 100%, construcción de objetos (`docs/constructores
 - Paso 3: `new X(campo = valor)` (T-1), con tests en `wollok-std/tests/eval.rs`. Sin commitear.
 
 ## Próximo paso
-T-2: errores que faltan de `new` (mezcla posicional/nombrado en el parser, más de 63 campos). Después T-3, `super`.
+T-3: `super` (paso 4 de `constructores.md`): `SendSuper` en la VM y `Expr::Super_` en el compilador.
 
 ## Bloqueos
 - `simple`, `cuenta_bancaria`, `pajaro`, `propiedades` fallan con `must override` (T-4).

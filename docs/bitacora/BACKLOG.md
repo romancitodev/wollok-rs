@@ -1,4 +1,3 @@
-- [ ] T-2 (P1) Errores de `new`: `new X(1, y = 2)` hoy da `UndefinedName` por accidente, y falta el límite de 63 campos con test
 - [ ] T-3 (P1) `super`: ejecutar `SendSuper` en la VM y compilar `Expr::Super_`
 - [ ] T-4 (P2) Ejemplos con `must override`: `simple`, `cuenta_bancaria`, `pajaro`, `propiedades`
 - [ ] T-5 (P2) Orden de creación de los `object` (visitor o dos fases, ver `docs/backlog.md`)

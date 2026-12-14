@@ -391,6 +391,9 @@ impl MethodCompiler<'_> {
   }
 
   fn compile_new(&mut self, name: &str, params: &[Expr]) -> Result<(), CompileError> {
+    if params.iter().any(|arg| matches!(arg, Expr::Assign(_))) {
+      return Err(CompileError::MixedArgs(name.to_string()));
+    }
     let class_id = self
       .classes
       .get(name)

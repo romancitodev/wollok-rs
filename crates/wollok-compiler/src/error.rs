@@ -20,6 +20,7 @@ pub enum CompileError {
     class: String,
     field: String,
   },
+  MixedArgs(String),
 }
 
 impl std::fmt::Display for CompileError {
@@ -49,6 +50,10 @@ impl std::fmt::Display for CompileError {
       CompileError::UnknownField { class, field } => {
         write!(f, "unknown field: {field} in class {class}")
       }
+      CompileError::MixedArgs(name) => write!(
+        f,
+        "mixed args in {name}, only fully positional args or named, but not both."
+      ),
     }
   }
 }
@@ -77,6 +82,10 @@ mod tests {
           field: s("x"),
         },
         "unknown field: x in class A",
+      ),
+      (
+        MixedArgs(s("A")),
+        "mixed args in A, only fully positional args or named, but not both.",
       ),
       (
         ObjectInitializeParams(s("o")),
