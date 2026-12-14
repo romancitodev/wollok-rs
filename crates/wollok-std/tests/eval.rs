@@ -1,6 +1,7 @@
 //! Source in, result out, through the real lexer, parser, compiler, VM and
 //! `core.wlk`. Only observable behaviour, so it survives VM refactors.
 
+use std::fmt::Write;
 use wollok_ast::ast::Scope;
 use wollok_compiler::{CompileError, Compiled};
 use wollok_lexer::lexer::TokenStream;
@@ -838,9 +839,10 @@ fn new_with_named_arguments_is_checked() {
 }
 
 fn fields(prefix: &str, count: usize) -> String {
-  (0..count)
-    .map(|i| format!("property {prefix}{i} = 0\n"))
-    .collect()
+  (0..count).fold(String::new(), |mut acc, i| {
+    let _ = writeln!(acc, "property {prefix}{i} = 0");
+    acc
+  })
 }
 
 #[test]
