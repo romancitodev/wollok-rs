@@ -86,7 +86,9 @@ El compilador pasa el AST a bytecode y la VM lo ejecuta. Hoy se puede usar:
 
 - `object` y `class`, con atributos (`const`, `let`) y métodos, en bloque o con `=`
 - `property` y `const property`, que generan el getter y el setter (o solo el getter)
-- `new`, que inicializa los atributos con los valores de su declaración
+- herencia con `inherits`: la clase hija hereda atributos y métodos, y `override` se chequea al compilar
+- `new`, que inicializa los atributos con los valores de su declaración y después llama a `initialize`
+- argumentos en `new`: posicionales (`new Punto(1, 2)`, van a `initialize`) o con nombre (`new Punto(x = 1)`, asignan atributos)
 - variables locales, asignaciones, `return`, `if` / `else`
 - `self` y envío de mensajes, operadores incluidos
 - `&&` y `||` con cortocircuito
@@ -121,9 +123,7 @@ Si `core.wlk` declara un `native method` sin implementación, el programa no com
 
 El parser reconoce más cosas de las que el compilador sabe ejecutar. Esto es lo que falta:
 
-- herencia: `inherits` se parsea, pero una clase hija no ve los métodos de la madre
-- `super` y mixins
-- argumentos en `new` (se descartan)
+- `super` y mixins (`with`)
 - closures
 - sets (`#{1, 2, 3}` se parsea y no compila)
 - `try` / `catch` / `throw`
@@ -141,6 +141,8 @@ El detalle está en [`docs/backlog.md`](docs/backlog.md).
 **Septiembre de 2026.** Terminé de cubrir la sintaxis en el parser. Armé la VM (heap, inline cache de 4 entradas, intérprete), el compilador, `console` y los primeros benchmarks.
 
 **Diciembre de 2026.** Arrays, `core.wlk` como biblioteca base, operadores como nombres de método y varios arreglos en el lexer y el parser. El compilador ya no necesita una VM para compilar. Los métodos nativos ahora se registran por clase, se enlazan al compilar y se escriben con una proc macro. Reescribí el lexer a mano, sin winnow: sigue leyendo después de un error y es unas 100 veces más rápido (ver [rendimiento](#-rendimiento)).
+
+Después trabajé en la herencia y en la construcción de objetos: `initialize`, argumentos posicionales y con nombre en `new`, y el error de compilación cuando un `override` no tiene método en la madre. Los campos que vienen en el `new` se pasan al constructor con una máscara de bits, así el default de cada campo solo se evalúa si nadie lo dio. Falta `super`.
 
 Algunas decisiones que tomé en el camino:
 
