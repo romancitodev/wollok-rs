@@ -218,9 +218,10 @@ impl Vm {
           }
           let receiver_v = frame.pop();
 
-          let class = program.classes.superclass(*from).unwrap_or_else(|| {
-            panic!("{} has no superclass", program.classes.name_of(*from))
-          });
+          let class = program
+            .classes
+            .superclass(*from)
+            .unwrap_or_else(|| panic!("{} has no superclass", program.classes.name_of(*from)));
           let class_name = program.classes.name_of(class);
           let method = self
             .caches
