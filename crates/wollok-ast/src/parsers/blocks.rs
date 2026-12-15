@@ -56,15 +56,16 @@ impl Ast<'_> {
   /// Only allows `const` and `let` declarations, not `property` (which is class/object level)
   pub(crate) fn parse_statement(&mut self) -> Stmt {
     let token = self.peek_expect();
+    let from = token.token.span.from;
     match **token {
-      kw!(Object) => self.parse_object(),
-      kw!(Class) => self.parse_class(false),
+      kw!(Object) => self.parse_object(from),
+      kw!(Class) => self.parse_class(from, false),
       kw!(Abstract) => {
         self.expect_token(&kw!(Class));
-        self.parse_class(true)
+        self.parse_class(from, true)
       }
-      kw!(Import) => self.parse_import(),
-      kw!(Mixin) => self.parse_mixin(),
+      kw!(Import) => self.parse_import(from),
+      kw!(Mixin) => self.parse_mixin(from),
       Token::Keyword(kw!(@raw Let) | kw!(@raw Const)) => {
         token.recover();
         Stmt::Item(self.parse_item())

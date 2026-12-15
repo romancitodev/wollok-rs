@@ -2,7 +2,7 @@ use wollok_lexer::{
   error::LexerErr,
   lexer::TokenStream,
   macros::T,
-  token::{Span, SpannedToken, Token},
+  token::{Span, Spanned, SpannedToken, Token},
 };
 
 use ariadne::{Color, Label, Report, ReportBuilder, ReportKind, Source};
@@ -68,6 +68,35 @@ impl<'i> Ast<'i> {
       self.bump();
     }
     matches
+  }
+
+  /// Where the next token starts, or the end of what was consumed.
+  #[must_use]
+  pub fn next_from(&self) -> usize {
+    self.peek_ref().map_or(self.last_offset, |t| t.span.from)
+  }
+
+  /// Where the last consumed token that is not a comment or a newline ends.
+  /// `last_offset` can sit past trailing trivia the parser already skipped.
+  #[must_use]
+  pub fn last_token_end(&self) -> usize {
+    self.tokens[..self.pos]
+      .iter()
+      .rev()
+      .find(|t| !matches!(t.token, Token::Comment | T!(Newline)))
+      .map_or(0, |t| t.span.to)
+  }
+
+  /// `node` spanning from `from` to the last token consumed, trivia aside.
+  #[must_use]
+  pub fn spanned<T>(&self, from: usize, node: T) -> Spanned<T> {
+    Spanned::new(
+      node,
+      Span {
+        from,
+        to: self.last_token_end(),
+      },
+    )
   }
 
   /// Move to next token without any checks

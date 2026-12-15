@@ -3,8 +3,12 @@ use std::fmt::Display;
 
 use wollok_common::ast::{BinaryOp, UnaryOp};
 use wollok_lexer::token::Literal;
+pub use wollok_lexer::token::Spanned;
 
 use crate::ast::Stmt;
+
+/// An expression with the source range it was parsed from.
+pub type SpannedExpr = Spanned<Expr>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Block {
@@ -48,31 +52,31 @@ pub enum Expr {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprArray {
-  pub elements: Vec<Expr>,
+  pub elements: Vec<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprSet {
-  pub elements: Vec<Expr>,
+  pub elements: Vec<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprAssign {
-  pub left: Box<Expr>,
-  pub right: Box<Expr>,
+  pub left: Box<SpannedExpr>,
+  pub right: Box<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprBinary {
-  pub left: Box<Expr>,
-  pub right: Box<Expr>,
+  pub left: Box<SpannedExpr>,
+  pub right: Box<SpannedExpr>,
   pub op: BinaryOp,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprCall {
-  pub callee: Box<Expr>,
-  pub args: Vec<Expr>,
+  pub callee: Box<SpannedExpr>,
+  pub args: Vec<SpannedExpr>,
 }
 
 // A lambda expression / closure en Wollok: { param1, param2 => body }
@@ -84,31 +88,31 @@ pub struct ExprClosure {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprConst {
-  pub block: Box<Expr>,
+  pub block: Box<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprField {
-  pub base: Box<Expr>,
+  pub base: Box<SpannedExpr>,
   pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprIf {
-  pub condition: Box<Expr>,
+  pub condition: Box<SpannedExpr>,
   pub then: Block,
   pub otherwise: Option<Block>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprReturn {
-  pub value: Option<Box<Expr>>,
+  pub value: Option<Box<SpannedExpr>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprLet {
   pub name: String,
-  pub value: Box<Expr>,
+  pub value: Box<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -118,19 +122,19 @@ pub struct ExprLit {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprMethodCall {
-  pub receiver: Box<Expr>, // objeto al que se le envía el mensaje
+  pub receiver: Box<SpannedExpr>, // objeto al que se le envía el mensaje
   pub name: String,
-  pub args: Vec<Expr>,
+  pub args: Vec<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprParen {
-  pub expr: Box<Expr>,
+  pub expr: Box<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprTry {
-  pub expr: Box<Expr>,
+  pub expr: Box<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -147,18 +151,18 @@ pub struct ExprCatch {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprTuple {
-  pub elements: Vec<Expr>,
+  pub elements: Vec<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprUnary {
   pub op: UnaryOp,
-  pub expr: Box<Expr>,
+  pub expr: Box<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExprObject {
-  pub fields: Vec<Expr>,
+  pub fields: Vec<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -169,8 +173,8 @@ pub struct ExprClass {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum NewArgs {
-  Positional(Vec<Expr>),
-  Named(Vec<(String, Expr)>),
+  Positional(Vec<SpannedExpr>),
+  Named(Vec<(String, SpannedExpr)>),
 }
 
 impl Display for Expr {
@@ -285,7 +289,7 @@ impl Display for ExprConst {
 
 impl Display for ExprField {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    match self.base.as_ref() {
+    match &self.base.node {
       Expr::Self_ => write!(f, "{}", self.name.blue()),
       _ => write!(f, "{}.{}", self.base, self.name.blue()),
     }

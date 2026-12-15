@@ -8,15 +8,15 @@
 use tracing::{debug, info, trace, warn};
 use wollok_lexer::{
   macros::{T, kw},
-  token::Token,
+  token::{Span, Spanned, Token},
 };
 
 use crate::{
   ast::Stmt,
-  expr::Expr,
+  expr::SpannedExpr,
   item::{
     Item, ItemClass, ItemConst, ItemImport, ItemLet, ItemMethod, ItemMixin, ItemObject,
-    ItemPrefixedMethod, ItemProperty, Prefix, Signature,
+    ItemPrefixedMethod, ItemProperty, Prefix, Signature, SpannedItem,
   },
   source::Ast,
 };
@@ -32,29 +32,37 @@ impl Ast<'_> {
     }
   }
 
-  fn parse_override(&mut self) -> (Item, Prefix) {
+  fn parse_override(&mut self) -> (SpannedItem, Prefix) {
     if self.consume(&kw!(Fallible)) {
       info!("Entering on fallible method");
       (self.parse_item(), Prefix::OverrideFallible)
     } else if self.consume(&kw!(Native)) {
       info!("Entering on native method");
-      (Item::Method(self.parse_native()), Prefix::OverrideNative)
+      let from = self.next_from();
+      let method = Item::Method(self.parse_native());
+      (self.spanned(from, method), Prefix::OverrideNative)
     } else {
       (self.parse_item(), Prefix::Override)
     }
   }
 
-  pub(crate) fn parse_class_item(&mut self) -> Item {
+  pub(crate) fn parse_class_item(&mut self) -> SpannedItem {
     self.skip_comments();
+    let from = self.next_from();
+    let node = self.parse_class_item_node();
+    self.spanned(from, node)
+  }
+
+  fn parse_class_item_node(&mut self) -> Item {
     if self.consume(&kw!(Override)) {
       info!("Entering on override item");
       let (item, prefix) = self.parse_override();
-      let Item::Method(method) = item else {
+      let Item::Method(method) = item.node else {
         self.error_in_place("expected a method");
       };
       Item::PrefixedMethod(ItemPrefixedMethod { prefix, method })
     } else if self.consume(&kw!(Fallible)) {
-      let Item::Method(method) = self.parse_item() else {
+      let Item::Method(method) = self.parse_item().node else {
         self.error_in_place("expected a method");
       };
       Item::PrefixedMethod(ItemPrefixedMethod {
@@ -80,13 +88,19 @@ impl Ast<'_> {
         method: self.parse_native(),
       })
     } else {
-      self.parse_item()
+      self.parse_item().node
     }
   }
 
   /// Parses items (const, let, property, method declarations)
-  pub(crate) fn parse_item(&mut self) -> Item {
+  pub(crate) fn parse_item(&mut self) -> SpannedItem {
     self.skip_comments();
+    let from = self.next_from();
+    let node = self.parse_item_node();
+    self.spanned(from, node)
+  }
+
+  fn parse_item_node(&mut self) -> Item {
     let item = self.expect();
     debug!("Parsing item: {:?}", *item);
     match *item {
@@ -187,14 +201,14 @@ impl Ast<'_> {
     }
   }
 
-  pub(crate) fn parse_params(&mut self) -> Vec<Expr> {
+  pub(crate) fn parse_params(&mut self) -> Vec<SpannedExpr> {
     self.expect_token(&T!(OpenParen));
     let params = self.parse_separated_list(Ast::parse_expr, &T!(Comma), &T!(CloseParen));
     trace!("Parsed {} parameters", params.len());
     params
   }
 
-  pub(crate) fn parse_import(&mut self) -> Stmt {
+  pub(crate) fn parse_import(&mut self, from: usize) -> Stmt {
     let mut module = self.expect_ident("Expected module name");
     let mut wildcard = false;
 
@@ -208,7 +222,7 @@ impl Ast<'_> {
       module.push_str(&part);
     }
 
-    Stmt::Item(Item::Import(ItemImport { module, wildcard }))
+    Stmt::Item(self.spanned(from, Item::Import(ItemImport { module, wildcard })))
   }
 
   /// Parses `keyword name, name, ...`, e.g. `inherits A, B` or
@@ -229,7 +243,7 @@ impl Ast<'_> {
   }
 
   /// Parses a class declaration with its body
-  pub(crate) fn parse_class(&mut self, is_abstract: bool) -> Stmt {
+  pub(crate) fn parse_class(&mut self, from: usize, is_abstract: bool) -> Stmt {
     trace!("Starting class parsing");
     let name = self.expect_ident("Expected class identifier"); // Here we should expect the object ident.
     debug!("Parsing class '{}'", name);
@@ -239,6 +253,7 @@ impl Ast<'_> {
     self.skip_trivia();
     let body = self.parse_class_body();
     self.expect_token(&T!(CloseBrace)); // Here we should expect the `}`
+    let end = self.last_token_end();
     self.skip_trivia();
     info!(
       "Successfully parsed class '{}' with {} items",
@@ -246,17 +261,20 @@ impl Ast<'_> {
       body.len()
     );
 
-    Stmt::Item(Item::Class(ItemClass {
-      name,
-      superclass,
-      mixins,
-      body,
-      is_abstract,
-    }))
+    Stmt::Item(Spanned::new(
+      Item::Class(ItemClass {
+        name,
+        superclass,
+        mixins,
+        body,
+        is_abstract,
+      }),
+      Span { from, to: end },
+    ))
   }
 
   /// Parses an object declaration with its body
-  pub(crate) fn parse_object(&mut self) -> Stmt {
+  pub(crate) fn parse_object(&mut self, from: usize) -> Stmt {
     trace!("Starting object parsing");
     let name = self.expect_ident("Expected object identifier"); // Here we should expect the object ident.
     debug!("Parsing object '{}'", name);
@@ -264,6 +282,7 @@ impl Ast<'_> {
     self.skip_trivia();
     let body = self.parse_object_body();
     self.expect_token(&T!(CloseBrace)); // Here we should expect the `}`
+    let end = self.last_token_end();
     self.skip_trivia();
     info!(
       "Successfully parsed object '{}' with {} items",
@@ -271,18 +290,22 @@ impl Ast<'_> {
       body.len()
     );
 
-    Stmt::Item(Item::Object(ItemObject { name, body }))
+    Stmt::Item(Spanned::new(
+      Item::Object(ItemObject { name, body }),
+      Span { from, to: end },
+    ))
   }
 
   /// Parses a mixin declaration with its body (methods, including
   /// abstract ones — a mixin body parses like a class body).
-  pub(crate) fn parse_mixin(&mut self) -> Stmt {
+  pub(crate) fn parse_mixin(&mut self, from: usize) -> Stmt {
     trace!("Starting mixin parsing");
     let name = self.expect_ident("Expected mixin identifier");
     self.expect_token(&T!(OpenBrace));
     self.skip_trivia();
     let body = self.parse_class_body();
     self.expect_token(&T!(CloseBrace));
+    let end = self.last_token_end();
     self.skip_trivia();
     info!(
       "Successfully parsed mixin '{}' with {} items",
@@ -290,11 +313,14 @@ impl Ast<'_> {
       body.len()
     );
 
-    Stmt::Item(Item::Mixin(ItemMixin { name, body }))
+    Stmt::Item(Spanned::new(
+      Item::Mixin(ItemMixin { name, body }),
+      Span { from, to: end },
+    ))
   }
 
   /// Parses the body of an object (its properties, methods, etc.)
-  pub(crate) fn parse_object_body(&mut self) -> Vec<Item> {
+  pub(crate) fn parse_object_body(&mut self) -> Vec<SpannedItem> {
     let mut body = Vec::new();
 
     loop {
@@ -314,7 +340,7 @@ impl Ast<'_> {
   }
 
   /// Parses the body of a class (very similar to `parse_object_body`) (its properties, methods, etc.)
-  pub(crate) fn parse_class_body(&mut self) -> Vec<Item> {
+  pub(crate) fn parse_class_body(&mut self) -> Vec<SpannedItem> {
     let mut body = Vec::new();
 
     loop {

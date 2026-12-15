@@ -54,6 +54,42 @@ impl<T> IntoSpan<(T, Span)> for (T, Range<usize>) {
   }
 }
 
+/// A node with the source range it was parsed from. Equality ignores the
+/// span, so trees compare by shape.
+#[derive(Debug, Clone)]
+pub struct Spanned<T> {
+  pub node: T,
+  pub span: Span,
+}
+
+impl<T> Spanned<T> {
+  #[must_use]
+  pub const fn new(node: T, span: Span) -> Self {
+    Self { node, span }
+  }
+
+  /// For trees built by hand, where no source position exists.
+  #[must_use]
+  pub const fn dummy(node: T) -> Self {
+    Self {
+      node,
+      span: Span::ZERO,
+    }
+  }
+}
+
+impl<T: PartialEq> PartialEq for Spanned<T> {
+  fn eq(&self, other: &Self) -> bool {
+    self.node == other.node
+  }
+}
+
+impl<T: fmt::Display> fmt::Display for Spanned<T> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    self.node.fmt(f)
+  }
+}
+
 #[derive(Debug, Clone)]
 pub struct SpannedToken {
   pub span: Span,

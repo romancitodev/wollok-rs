@@ -1,6 +1,9 @@
-use crate::expr::{Block, Expr};
+use crate::expr::{Block, Spanned, SpannedExpr};
 use owo_colors::OwoColorize;
 use std::fmt::Display;
+
+/// An item with the source range it was parsed from.
+pub type SpannedItem = Spanned<Item>;
 
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -22,19 +25,19 @@ pub enum Item {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemConst {
   pub name: String,
-  pub expr: Box<Expr>,
+  pub expr: Box<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemLet {
   pub name: String,
-  pub expr: Box<Expr>,
+  pub expr: Box<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemProperty {
   pub name: String,
-  pub expr: Box<Expr>,
+  pub expr: Box<SpannedExpr>,
   pub readonly: bool,
 }
 
@@ -78,20 +81,20 @@ pub struct ItemClass {
   pub name: String,
   pub superclass: Option<Vec<String>>,
   pub mixins: Option<Vec<String>>,
-  pub body: Vec<Item>,
+  pub body: Vec<SpannedItem>,
   pub is_abstract: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemObject {
   pub name: String,
-  pub body: Vec<Item>,
+  pub body: Vec<SpannedItem>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemMixin {
   pub name: String,
-  pub body: Vec<Item>,
+  pub body: Vec<SpannedItem>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -103,19 +106,19 @@ pub struct ItemImport {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemTest {
   pub name: String,
-  pub body: Box<Expr>,
+  pub body: Box<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemProgram {
   pub name: String,
-  pub body: Box<Expr>,
+  pub body: Box<SpannedExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemPackage {
   pub name: String,
-  pub body: Vec<Item>,
+  pub body: Vec<SpannedItem>,
 }
 
 impl Display for Item {

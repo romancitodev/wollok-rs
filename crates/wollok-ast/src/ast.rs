@@ -8,7 +8,7 @@ use wollok_lexer::{
   macros::{T, cmt},
 };
 
-use crate::{expr::Expr, item::Item, source::Ast};
+use crate::{expr::SpannedExpr, item::SpannedItem, source::Ast};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scope(pub Vec<Stmt>);
@@ -33,8 +33,8 @@ impl std::ops::Deref for Scope {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
-  Item(Item),
-  Expr(Expr),
+  Item(SpannedItem),
+  Expr(SpannedExpr),
 }
 
 impl Display for Stmt {

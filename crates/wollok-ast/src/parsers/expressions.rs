@@ -8,21 +8,21 @@ use tracing::{debug, trace};
 use wollok_common::ast::{BinaryOp, UnaryOp};
 use wollok_lexer::{
   macros::{T, kw},
-  token::{Literal, Token},
+  token::{Literal, Span, Spanned, Token},
 };
 
 use crate::{
   ast::Stmt,
   expr::{
     Block, Expr, ExprAssign, ExprBinary, ExprCall, ExprCatch, ExprClosure, ExprField, ExprIf,
-    ExprLit, ExprReturn, ExprTry, ExprTryBlock, ExprUnary, NewArgs,
+    ExprLit, ExprReturn, ExprTry, ExprTryBlock, ExprUnary, NewArgs, SpannedExpr,
   },
   source::{Ast, string_text, token_text},
 };
 
 impl Ast<'_> {
   /// Parses a complete expression, handling assignments and primary expressions
-  pub(crate) fn parse_expr(&mut self) -> Expr {
+  pub(crate) fn parse_expr(&mut self) -> SpannedExpr {
     self.parse_assignment_expr()
   }
 
@@ -49,31 +49,37 @@ impl Ast<'_> {
   }
 
   /// Parses assignment expressions (e.g., `variable = value`)
-  pub(crate) fn parse_assignment_expr(&mut self) -> Expr {
+  pub(crate) fn parse_assignment_expr(&mut self) -> SpannedExpr {
     let expr = self.parse_primary_expr();
 
     // Check if this is an assignment
     if self.consume(&T!(Equals)) {
       let value = Box::new(self.parse_expr());
       // Create assignment expression
-      return Expr::Assign(ExprAssign {
-        left: Box::new(expr),
-        right: value,
-      });
+      let from = expr.span.from;
+      return self.spanned(
+        from,
+        Expr::Assign(ExprAssign {
+          left: Box::new(expr),
+          right: value,
+        }),
+      );
     }
 
     expr
   }
 
   /// Parses primary expressions (literals, identifiers, collections, etc.)
-  pub(crate) fn parse_primary_expr(&mut self) -> Expr {
+  pub(crate) fn parse_primary_expr(&mut self) -> SpannedExpr {
     let expr = self.parse_unary_expr();
     self.parse_binary_expr(expr, 0)
   }
 
-  pub(crate) fn parse_unary_expr(&mut self) -> Expr {
+  pub(crate) fn parse_unary_expr(&mut self) -> SpannedExpr {
+    let from = self.next_from();
     if self.consume(&T!(Minus)) {
-      return match self.parse_unary_expr() {
+      let operand = self.parse_unary_expr();
+      let node = match operand.node {
         Expr::Lit(ExprLit {
           value: Literal::Integer(n),
         }) => Expr::Lit(ExprLit {
@@ -84,27 +90,35 @@ impl Ast<'_> {
         }) => Expr::Lit(ExprLit {
           value: Literal::Float(-f),
         }),
-        expr => Expr::Binary(ExprBinary {
-          left: Box::new(Expr::Lit(ExprLit {
-            value: Literal::Integer(0),
-          })),
-          right: Box::new(expr),
+        node => Expr::Binary(ExprBinary {
+          left: Box::new(Spanned::new(
+            Expr::Lit(ExprLit {
+              value: Literal::Integer(0),
+            }),
+            Span::char(from),
+          )),
+          right: Box::new(Spanned::new(node, operand.span)),
           op: BinaryOp::Minus,
         }),
       };
+      return self.spanned(from, node);
     }
     if self.consume(&T!(Bang)) {
-      return Expr::Unary(ExprUnary {
-        op: UnaryOp::Not,
-        expr: Box::new(self.parse_unary_expr()),
-      });
+      let operand = Box::new(self.parse_unary_expr());
+      return self.spanned(
+        from,
+        Expr::Unary(ExprUnary {
+          op: UnaryOp::Not,
+          expr: operand,
+        }),
+      );
     }
     self.parse_postfix_expr()
   }
 
   /// Parses postfix expressions (function calls, field access, etc.)
   /// Only allows calls on callable expressions (identifiers, field access, parentheses)
-  pub(crate) fn parse_postfix_expr(&mut self) -> Expr {
+  pub(crate) fn parse_postfix_expr(&mut self) -> SpannedExpr {
     let mut expr = self.parse_atomic_expr();
 
     loop {
@@ -114,18 +128,26 @@ impl Ast<'_> {
       if self.check(&T!(OpenParen)) && Self::is_callable(&expr) {
         // Function call: expr() - but only if expr is callable
         let args = self.parse_params();
-        expr = Expr::Call(ExprCall {
-          callee: Box::new(expr),
-          args,
-        });
+        let from = expr.span.from;
+        expr = self.spanned(
+          from,
+          Expr::Call(ExprCall {
+            callee: Box::new(expr),
+            args,
+          }),
+        );
       } else if self.check(&T!(Dot)) {
         // Field access: expr.field
         self.advance(); // consume the dot
         let field_name = self.expect_ident("Expected field name");
-        expr = Expr::Field(ExprField {
-          name: field_name,
-          base: Box::new(expr),
-        });
+        let from = expr.span.from;
+        expr = self.spanned(
+          from,
+          Expr::Field(ExprField {
+            name: field_name,
+            base: Box::new(expr),
+          }),
+        );
       } else {
         // No more postfix operations
         break;
@@ -136,9 +158,9 @@ impl Ast<'_> {
   }
 
   /// Determines if an expression can be called (i.e., can have () after it)
-  fn is_callable(expr: &Expr) -> bool {
+  fn is_callable(expr: &SpannedExpr) -> bool {
     matches!(
-      expr,
+      expr.node,
       // Identifiers can be called: foo()
       Expr::Field(_) |
             // Method calls can be chained: obj.method1().method2()
@@ -151,8 +173,13 @@ impl Ast<'_> {
   }
 
   /// Parses atomic expressions without binary operations
-  pub(crate) fn parse_atomic_expr(&mut self) -> Expr {
+  pub(crate) fn parse_atomic_expr(&mut self) -> SpannedExpr {
     let token = self.expect();
+    let from = token.span.from;
+    let leaf = Span {
+      from,
+      to: token.span.to,
+    };
     trace!("Parsing atomic expression with token: {:?}", *token);
     self.skip_comments();
 
@@ -160,25 +187,32 @@ impl Ast<'_> {
       Token::Ident => {
         let ident = token_text(self.base, &token).to_owned();
         if self.consume(&T!(FatArrow)) {
-          Expr::Closure(ExprClosure {
-            params: vec![ident],
-            body: self.parse_expr_or_block(),
-          })
+          let body = self.parse_expr_or_block();
+          self.spanned(
+            from,
+            Expr::Closure(ExprClosure {
+              params: vec![ident],
+              body,
+            }),
+          )
         } else {
-          Expr::Field(ExprField {
-            name: ident,
-            base: Box::new(Expr::Self_),
-          })
+          Spanned::new(
+            Expr::Field(ExprField {
+              name: ident,
+              base: Box::new(Spanned::new(Expr::Self_, leaf)),
+            }),
+            leaf,
+          )
         }
       }
       kw!(New) => {
         let name = self.expect_ident("Expected class name");
         let params = self.parse_new_args();
-        Expr::Class(crate::expr::ExprClass { name, params })
+        self.spanned(from, Expr::Class(crate::expr::ExprClass { name, params }))
       }
-      kw!(This) => Expr::Self_,
-      kw!(Super) => Expr::Super_,
-      kw!(If) => self.parse_if_expr(),
+      kw!(This) => Spanned::new(Expr::Self_, leaf),
+      kw!(Super) => Spanned::new(Expr::Super_, leaf),
+      kw!(If) => self.parse_if_expr(from),
       kw!(Try) => {
         if self.consume(&T!(OpenBrace)) {
           let block = self.parse_block();
@@ -190,38 +224,40 @@ impl Ast<'_> {
             self.expect_token(&T!(CloseBrace));
             ExprCatch { param, block }
           });
-          Expr::TryBlock(ExprTryBlock { block, catch })
+          self.spanned(from, Expr::TryBlock(ExprTryBlock { block, catch }))
         } else {
-          Expr::Try(ExprTry {
-            expr: Box::new(self.parse_expr()),
-          })
+          let expr = Box::new(self.parse_expr());
+          self.spanned(from, Expr::Try(ExprTry { expr }))
         }
       }
       kw!(Return) => {
         let value = (!self.check(&T!(Newline)) && !self.check(&T!(CloseBrace)))
           .then(|| Box::new(self.parse_expr()));
-        Expr::Return(ExprReturn { value })
+        self.spanned(from, Expr::Return(ExprReturn { value }))
       }
-      Token::Str => Expr::Lit(ExprLit {
-        value: Literal::String(string_text(self.base, &token).to_owned()),
-      }),
-      Token::Literal(ref lit) => Expr::Lit(ExprLit { value: lit.clone() }),
-      T!(OpenSquareBracket) => self.parse_array(),
-      T!(Hash) => self.parse_set(),
-      T!(OpenParen) => match self.optional(Self::try_parse_closure_signature) {
-        Some(params) => Expr::Closure(ExprClosure {
-          params,
-          body: self.parse_expr_or_block(),
+      Token::Str => Spanned::new(
+        Expr::Lit(ExprLit {
+          value: Literal::String(string_text(self.base, &token).to_owned()),
         }),
-        None => self.parse_parenthesized_expr(),
+        leaf,
+      ),
+      Token::Literal(ref lit) => Spanned::new(Expr::Lit(ExprLit { value: lit.clone() }), leaf),
+      T!(OpenSquareBracket) => self.parse_array(from),
+      T!(Hash) => self.parse_set(from),
+      T!(OpenParen) => match self.optional(Self::try_parse_closure_signature) {
+        Some(params) => {
+          let body = self.parse_expr_or_block();
+          self.spanned(from, Expr::Closure(ExprClosure { params, body }))
+        }
+        None => self.parse_parenthesized_expr(from),
       },
-      T!(OpenBrace) => self.parse_brace_closure(),
+      T!(OpenBrace) => self.parse_brace_closure(from),
       _ => self.error_in_place("Expected expression"),
     }
   }
 
   /// Parse binary expressions using precedence climbing
-  pub(crate) fn parse_binary_expr(&mut self, mut lhs: Expr, min_prec: u8) -> Expr {
+  pub(crate) fn parse_binary_expr(&mut self, mut lhs: SpannedExpr, min_prec: u8) -> SpannedExpr {
     while let Some((op, prec, right_assoc)) = self.peek_operator() {
       if prec < min_prec {
         break;
@@ -232,11 +268,15 @@ impl Ast<'_> {
       let rhs_atomic = self.parse_unary_expr();
       let rhs = self.parse_binary_expr(rhs_atomic, next_prec);
 
-      lhs = Expr::Binary(ExprBinary {
-        left: Box::new(lhs),
-        right: Box::new(rhs),
-        op,
-      });
+      let from = lhs.span.from;
+      lhs = self.spanned(
+        from,
+        Expr::Binary(ExprBinary {
+          left: Box::new(lhs),
+          right: Box::new(rhs),
+          op,
+        }),
+      );
     }
     lhs
   }
@@ -267,7 +307,7 @@ impl Ast<'_> {
     })
   }
 
-  pub(crate) fn parse_if_expr(&mut self) -> Expr {
+  pub(crate) fn parse_if_expr(&mut self, from: usize) -> SpannedExpr {
     debug!("Parsing if expression");
     self.expect_token(&T!(OpenParen));
     let condition = Box::new(self.parse_expr());
@@ -282,11 +322,14 @@ impl Ast<'_> {
       None
     };
 
-    Expr::If(ExprIf {
-      condition,
-      then,
-      otherwise,
-    })
+    self.spanned(
+      from,
+      Expr::If(ExprIf {
+        condition,
+        then,
+        otherwise,
+      }),
+    )
   }
 
   /// A `{ block }` or a single expression treated as a one-statement block.
@@ -341,13 +384,13 @@ impl Ast<'_> {
   /// otherwise a 0-param closure whose body is everything up to `}` —
   /// covers both `{ n => n.even() }` and a bare block like `{ 2 + 5 }`
   /// or a multi-statement `{ a = a + 1\nreturn a }`.
-  fn parse_brace_closure(&mut self) -> Expr {
+  fn parse_brace_closure(&mut self, from: usize) -> SpannedExpr {
     let params = self
       .optional(Self::try_parse_arrow_params)
       .unwrap_or_default();
     let body = self.parse_block();
     self.expect_token(&T!(CloseBrace));
-    Expr::Closure(ExprClosure { params, body })
+    self.spanned(from, Expr::Closure(ExprClosure { params, body }))
   }
 
   fn try_parse_arrow_params(&mut self) -> Option<Vec<String>> {
@@ -367,16 +410,17 @@ impl Ast<'_> {
   }
 
   /// Parses expressions enclosed in parentheses
-  pub(crate) fn parse_parenthesized_expr(&mut self) -> Expr {
+  pub(crate) fn parse_parenthesized_expr(&mut self, from: usize) -> SpannedExpr {
     debug!("Parsing the parenthized expr");
     let expr = self.parse_expr();
     self.expect_token(&T!(CloseParen));
-    expr // For now, we just return the inner expression
+    // There is no Paren node: the inner expression keeps the parens in its span.
+    self.spanned(from, expr.node)
   }
 
   /// Parses a single expression element (for arrays, sets, etc.)
   /// This is now unified with primary expression logic
-  pub(crate) fn parse_element_expr(&mut self) -> Expr {
+  pub(crate) fn parse_element_expr(&mut self) -> SpannedExpr {
     self.parse_primary_expr()
   }
 }

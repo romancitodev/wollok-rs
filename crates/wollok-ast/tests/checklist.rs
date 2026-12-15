@@ -6,7 +6,7 @@ use wollok_ast::{
   ast::{Scope, Stmt},
   item::{Item, ItemClass, ItemPrefixedMethod, Prefix},
 };
-use wollok_lexer::lexer::TokenStream;
+use wollok_lexer::{lexer::TokenStream, token::Spanned};
 
 fn parse(input: &str) -> Scope {
   Scope::from_tokens(input, TokenStream::new(input)).expect("lex")
@@ -14,13 +14,16 @@ fn parse(input: &str) -> Scope {
 
 fn parse_class(input: &str) -> ItemClass {
   match parse(input).first() {
-    Some(Stmt::Item(Item::Class(class))) => class.clone(),
+    Some(Stmt::Item(Spanned {
+      node: Item::Class(class),
+      ..
+    })) => class.clone(),
     other => panic!("expected a class, got {other:?}"),
   }
 }
 
 fn prefixed(class: &ItemClass, index: usize) -> &ItemPrefixedMethod {
-  match &class.body[index] {
+  match &class.body[index].node {
     Item::PrefixedMethod(method) => method,
     other => panic!("expected a prefixed method at {index}, got {other:?}"),
   }
@@ -84,7 +87,7 @@ fn native_methods_have_no_body() {
   assert!(prefixed(&class, 0).method.body.is_none());
   assert!(prefixed(&class, 1).method.body.is_none());
   assert!(prefixed(&class, 2).method.body.is_some());
-  assert!(matches!(&class.body[3], Item::Method(m) if m.signature.ident == "d"));
+  assert!(matches!(&class.body[3].node, Item::Method(m) if m.signature.ident == "d"));
 }
 
 #[test]

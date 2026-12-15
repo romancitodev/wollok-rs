@@ -23,7 +23,7 @@ use wollok_ast::{
   ast::{Scope, Stmt},
   item::Item,
 };
-use wollok_lexer::lexer::TokenStream;
+use wollok_lexer::{lexer::TokenStream, token::Spanned};
 use wollok_vm::{
   bytecode::{GlobalIdx, Instr, MethodNameIdx},
   dispatch::MethodRef,
@@ -72,8 +72,14 @@ pub fn compile(
   let mut class_like_items: Vec<ClassLike> = scope
     .iter()
     .filter_map(|stmt| match stmt {
-      Stmt::Item(Item::Class(class)) => Some(ClassLike::Class(class)),
-      Stmt::Item(Item::Object(object)) => Some(ClassLike::Object(object)),
+      Stmt::Item(Spanned {
+        node: Item::Class(class),
+        ..
+      }) => Some(ClassLike::Class(class)),
+      Stmt::Item(Spanned {
+        node: Item::Object(object),
+        ..
+      }) => Some(ClassLike::Object(object)),
       _ => None,
     })
     .collect();
@@ -172,7 +178,15 @@ fn compile_main(
 ) -> Result<MethodRef, CompileError> {
   let top_level: Vec<Stmt> = scope
     .iter()
-    .filter(|stmt| !matches!(stmt, Stmt::Item(Item::Class(_) | Item::Object(_))))
+    .filter(|stmt| {
+      !matches!(
+        stmt,
+        Stmt::Item(Spanned {
+          node: Item::Class(_) | Item::Object(_),
+          ..
+        })
+      )
+    })
     .cloned()
     .collect();
 

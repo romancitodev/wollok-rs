@@ -2,8 +2,8 @@
 
 use hashbrown::HashMap;
 use wollok_ast::{
-  expr::Expr,
-  item::{Item, ItemClass, ItemMethod, ItemObject, ItemProperty, Prefix},
+  expr::SpannedExpr,
+  item::{Item, ItemClass, ItemMethod, ItemObject, ItemProperty, Prefix, SpannedItem},
 };
 use wollok_vm::{
   bytecode::{GlobalIdx, Instr, InstrIdx, MethodNameIdx, SlotIdx},
@@ -31,7 +31,7 @@ pub(crate) struct ClassInfo<'a> {
 #[derive(Debug, Clone)]
 pub(crate) struct Field<'f> {
   pub(crate) name: &'f str,
-  pub(crate) init: &'f Expr,
+  pub(crate) init: &'f SpannedExpr,
   pub(crate) is_const: bool,
 }
 
@@ -55,7 +55,7 @@ impl<'a> ClassLike<'a> {
     matches!(self, ClassLike::Class(c) if c.is_abstract)
   }
 
-  pub(crate) fn body(&self) -> &'a [Item] {
+  pub(crate) fn body(&self) -> &'a [SpannedItem] {
     match self {
       ClassLike::Class(c) => &c.body,
       ClassLike::Object(o) => &o.body,
@@ -63,7 +63,7 @@ impl<'a> ClassLike<'a> {
   }
 
   pub(crate) fn fields(&self) -> impl Iterator<Item = Field<'a>> {
-    self.body().iter().filter_map(|member| match member {
+    self.body().iter().filter_map(|member| match &member.node {
       Item::Const(c) => Some(Field {
         name: c.name.as_str(),
         init: &c.expr,
@@ -84,14 +84,14 @@ impl<'a> ClassLike<'a> {
   }
 
   pub(crate) fn properties(&self) -> impl Iterator<Item = &'a ItemProperty> {
-    self.body().iter().filter_map(|member| match member {
+    self.body().iter().filter_map(|member| match &member.node {
       Item::Property(p) => Some(p),
       _ => None,
     })
   }
 
   pub(crate) fn methods(&self) -> impl Iterator<Item = (&'a ItemMethod, bool, bool, bool)> {
-    self.body().iter().filter_map(|member| match member {
+    self.body().iter().filter_map(|member| match &member.node {
       Item::Method(m) => Some((m, false, false, false)),
       Item::PrefixedMethod(m) => Some((
         &m.method,
@@ -109,7 +109,7 @@ impl<'a> ClassLike<'a> {
   pub(crate) fn validate(&self) -> Result<(), CompileError> {
     let unsupported = self.body().iter().find(|member| {
       !matches!(
-        member,
+        member.node,
         Item::Const(_)
           | Item::Let(_)
           | Item::Property(_)

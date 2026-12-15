@@ -3,11 +3,11 @@
 use hashbrown::{HashMap, HashSet};
 use wollok_ast::{
   ast::Stmt,
-  expr::{Block, Expr, NewArgs},
+  expr::{Block, Expr, NewArgs, SpannedExpr},
   item::{Item, ItemMethod},
 };
 use wollok_common::ast::{BinaryOp, UnaryOp};
-use wollok_lexer::token::Literal;
+use wollok_lexer::token::{Literal, Spanned};
 use wollok_vm::{
   bytecode::{ConstIdx, GlobalIdx, Instr, InstrIdx, SlotIdx, ToInstruction},
   dispatch::CacheSlotIdx,
@@ -22,8 +22,8 @@ use crate::{class::ClassInfo, error::CompileError};
 fn resolve_named<'a>(
   info: &ClassInfo,
   class: &str,
-  args: &'a [(String, Expr)],
-) -> Result<Vec<Option<&'a Expr>>, CompileError> {
+  args: &'a [(String, SpannedExpr)],
+) -> Result<Vec<Option<&'a SpannedExpr>>, CompileError> {
   let mut given = vec![None; info.fields.len()];
 
   for (name, expr) in args {
@@ -101,7 +101,7 @@ impl MethodCompiler<'_> {
   pub(crate) fn emit_ctor(
     &mut self,
     class: ClassId,
-    given: &[Option<&Expr>],
+    given: &[Option<&SpannedExpr>],
   ) -> Result<(), CompileError> {
     if given.is_empty() {
       return Ok(());
@@ -182,7 +182,9 @@ impl MethodCompiler<'_> {
             self.emit(Instr::Pop);
           }
         }
-        Stmt::Item(Item::Let(l)) => {
+        Stmt::Item(Spanned {
+          node: Item::Let(l), ..
+        }) => {
           self.compile_expr(&l.expr)?;
           let slot = self.declare_local(l.name.clone());
           self.emit(Instr::StoreLocal(slot));
@@ -190,7 +192,10 @@ impl MethodCompiler<'_> {
             self.emit(Instr::PushNull);
           }
         }
-        Stmt::Item(Item::Const(c)) => {
+        Stmt::Item(Spanned {
+          node: Item::Const(c),
+          ..
+        }) => {
           self.compile_expr(&c.expr)?;
           let slot = self.declare_local(c.name.clone());
           self.consts_slots.insert(slot);
@@ -210,8 +215,8 @@ impl MethodCompiler<'_> {
   }
 
   /// Every case here must leave exactly one value on the stack.
-  pub(crate) fn compile_expr(&mut self, expr: &Expr) -> Result<(), CompileError> {
-    match expr {
+  pub(crate) fn compile_expr(&mut self, expr: &SpannedExpr) -> Result<(), CompileError> {
+    match &expr.node {
       Expr::Lit(lit) => self.compile_lit(&lit.value),
       Expr::Self_ => {
         self.emit(Instr::PushSelf);
@@ -239,7 +244,11 @@ impl MethodCompiler<'_> {
     Ok(())
   }
 
-  fn compile_new_named(&mut self, name: &str, args: &[(String, Expr)]) -> Result<(), CompileError> {
+  fn compile_new_named(
+    &mut self,
+    name: &str,
+    args: &[(String, SpannedExpr)],
+  ) -> Result<(), CompileError> {
     let info = self
       .classes
       .get(name)
@@ -265,7 +274,7 @@ impl MethodCompiler<'_> {
     Ok(())
   }
 
-  fn compile_array(&mut self, arr: &[Expr]) -> Result<(), CompileError> {
+  fn compile_array(&mut self, arr: &[SpannedExpr]) -> Result<(), CompileError> {
     let class = self.classes.get("Array").expect("Array class not found").id;
     for el in arr {
       self.compile_expr(el)?;
@@ -304,8 +313,8 @@ impl MethodCompiler<'_> {
   }
 
   /// A bare `name` (self field/local) or `base.name` (getter send).
-  fn compile_field_read(&mut self, base: &Expr, name: &str) -> Result<(), CompileError> {
-    if matches!(base, Expr::Self_) {
+  fn compile_field_read(&mut self, base: &SpannedExpr, name: &str) -> Result<(), CompileError> {
+    if matches!(base.node, Expr::Self_) {
       self.compile_name_ref(name)
     } else {
       self.compile_expr(base)?;
@@ -332,14 +341,18 @@ impl MethodCompiler<'_> {
     Ok(())
   }
 
-  fn compile_assign(&mut self, left: &Expr, right: &Expr) -> Result<(), CompileError> {
-    let Expr::Field(field) = left else {
+  fn compile_assign(
+    &mut self,
+    left: &SpannedExpr,
+    right: &SpannedExpr,
+  ) -> Result<(), CompileError> {
+    let Expr::Field(field) = &left.node else {
       return Err(CompileError::Unsupported(format!(
         "assignment target: {left:?}"
       )));
     };
 
-    if matches!(*field.base, Expr::Self_) {
+    if matches!(field.base.node, Expr::Self_) {
       self.compile_expr(right)?;
       if let Some(&slot) = self.locals.get(&field.name) {
         if self.consts_slots.contains(&slot) {
@@ -407,10 +420,14 @@ impl MethodCompiler<'_> {
   /// ```
   ///
   /// So, this method needs to handle both cases.
-  fn compile_call(&mut self, callee: &Expr, args: &[Expr]) -> Result<(), CompileError> {
-    match callee {
+  fn compile_call(
+    &mut self,
+    callee: &SpannedExpr,
+    args: &[SpannedExpr],
+  ) -> Result<(), CompileError> {
+    match &callee.node {
       Expr::Field(field) => {
-        if matches!(*field.base, Expr::Self_ | Expr::Super_) {
+        if matches!(field.base.node, Expr::Self_ | Expr::Super_) {
           self.emit(Instr::PushSelf);
         } else {
           self.compile_expr(&field.base)?;
@@ -421,7 +438,7 @@ impl MethodCompiler<'_> {
         let arg_count = u8::try_from(args.len())
           .map_err(|_| CompileError::Unsupported("more than 255 args".to_string()))?;
 
-        if matches!(*field.base, Expr::Super_) {
+        if matches!(field.base.node, Expr::Super_) {
           self.emit_super_send(&field.name, arg_count)?;
         } else {
           self.emit_send(&field.name, arg_count);
@@ -450,8 +467,8 @@ impl MethodCompiler<'_> {
     }
   }
 
-  fn compile_new(&mut self, name: &str, params: &[Expr]) -> Result<(), CompileError> {
-    if params.iter().any(|arg| matches!(arg, Expr::Assign(_))) {
+  fn compile_new(&mut self, name: &str, params: &[SpannedExpr]) -> Result<(), CompileError> {
+    if params.iter().any(|arg| matches!(arg.node, Expr::Assign(_))) {
       return Err(CompileError::MixedArgs(name.to_string()));
     }
     let class_id = self
@@ -488,7 +505,7 @@ impl MethodCompiler<'_> {
 
   fn compile_if(
     &mut self,
-    condition: &Expr,
+    condition: &SpannedExpr,
     then: &Block,
     otherwise: Option<&Block>,
   ) -> Result<(), CompileError> {
@@ -508,7 +525,7 @@ impl MethodCompiler<'_> {
     Ok(())
   }
 
-  fn compile_return(&mut self, value: Option<&Expr>) -> Result<(), CompileError> {
+  fn compile_return(&mut self, value: Option<&SpannedExpr>) -> Result<(), CompileError> {
     match value {
       Some(expr) => self.compile_expr(expr)?,
       None => {
@@ -521,8 +538,8 @@ impl MethodCompiler<'_> {
 
   fn compile_binary(
     &mut self,
-    left: &Expr,
-    right: &Expr,
+    left: &SpannedExpr,
+    right: &SpannedExpr,
     op: &BinaryOp,
   ) -> Result<(), CompileError> {
     match op {
@@ -539,7 +556,7 @@ impl MethodCompiler<'_> {
 
   /// Short-circuiting `&&`: both operands must be booleans (matches the
   /// VM's `JumpIfFalse`, which panics on a non-boolean).
-  fn compile_and(&mut self, left: &Expr, right: &Expr) -> Result<(), CompileError> {
+  fn compile_and(&mut self, left: &SpannedExpr, right: &SpannedExpr) -> Result<(), CompileError> {
     self.compile_expr(left)?;
     let jump_if_false = self.emit(Instr::JumpIfFalse(InstrIdx(0)));
     self.compile_expr(right)?;
@@ -550,7 +567,7 @@ impl MethodCompiler<'_> {
     Ok(())
   }
 
-  fn compile_or(&mut self, left: &Expr, right: &Expr) -> Result<(), CompileError> {
+  fn compile_or(&mut self, left: &SpannedExpr, right: &SpannedExpr) -> Result<(), CompileError> {
     self.compile_expr(left)?;
     let jump_if_false = self.emit(Instr::JumpIfFalse(InstrIdx(0)));
     self.emit(Instr::PushTrue);
@@ -561,7 +578,7 @@ impl MethodCompiler<'_> {
     Ok(())
   }
 
-  fn compile_unary(&mut self, op: &UnaryOp, expr: &Expr) -> Result<(), CompileError> {
+  fn compile_unary(&mut self, op: &UnaryOp, expr: &SpannedExpr) -> Result<(), CompileError> {
     self.compile_expr(expr)?;
     match op {
       UnaryOp::Not => self.emit_send("negate", 0),
