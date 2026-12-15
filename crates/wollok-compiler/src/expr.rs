@@ -410,12 +410,12 @@ impl MethodCompiler<'_> {
   ///  why? because of the AST expression:
   ///
   /// ## `super()` emits this:
-  /// ```
+  /// ```rust,ignore
   /// Expr(Call(ExprCall { callee: Super_, args: [] }))
   /// ```
   ///
   /// ## `super.foo(bar)` emits this:
-  /// ```
+  /// ```rust,ignore
   /// Expr(Call(ExprCall { callee: Field(ExprField { base: Super_, name: "foo "}), args: [bar] }))
   /// ```
   ///
