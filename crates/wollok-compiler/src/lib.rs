@@ -133,6 +133,7 @@ pub fn compile(
       u32::try_from(info.fields.len()).unwrap(),
       ctor,
       vtable.clone(),
+      (item.name() != "Object").then(|| classes[parent].id),
     );
 
     vtables.insert(item.name(), vtable);

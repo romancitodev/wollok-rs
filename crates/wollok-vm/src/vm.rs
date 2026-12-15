@@ -205,6 +205,40 @@ impl Vm {
           }
         }
 
+        Instr::SendSuper {
+          method_name,
+          arg_count,
+          cache_slot,
+          from,
+        } => {
+          let selector_name = program.selectors.name_of(*method_name);
+          let mut call_args = vec![Value::Null; *arg_count as usize];
+          for slot in call_args.iter_mut().rev() {
+            *slot = frame.pop();
+          }
+          let receiver_v = frame.pop();
+
+          let class = program.classes.superclass(*from).unwrap_or_else(|| {
+            panic!("{} has no superclass", program.classes.name_of(*from))
+          });
+          let class_name = program.classes.name_of(class);
+          let method = self
+            .caches
+            .get(*cache_slot)
+            .lookup(class)
+            .unwrap_or_else(|| {
+              let m = program
+                .classes
+                .lookup(class, *method_name)
+                .unwrap_or_else(|| panic!("{class_name} does not understand #{selector_name}"));
+              self.caches.get_mut(*cache_slot).store(class, m);
+              m
+            });
+
+          let result = self.run_method(program, method, receiver_v, call_args);
+          frame.push(result);
+        }
+
         other => todo!("instruction not implemented yet: {other:?}"),
       }
     }

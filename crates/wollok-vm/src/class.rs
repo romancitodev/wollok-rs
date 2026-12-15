@@ -14,6 +14,7 @@ pub struct ClassDef {
   /// when the class has no fields to initialize.
   ctor: Option<MethodRef>,
   vtable: VTable,
+  superclass: Option<ClassId>,
 }
 
 #[derive(Debug, Clone)]
@@ -36,6 +37,7 @@ impl ClassTable {
     field_count: u32,
     ctor: Option<MethodRef>,
     methods: HashMap<MethodNameIdx, MethodRef>,
+    superclass: Option<ClassId>,
   ) -> ClassId {
     let idx = self.classes.len();
 
@@ -56,6 +58,7 @@ impl ClassTable {
       field_count,
       ctor,
       vtable,
+      superclass,
     });
     ClassId(u32::try_from(idx).expect("more than u32::MAX classes"))
   }
@@ -99,5 +102,10 @@ impl ClassTable {
   #[must_use]
   pub fn name_of(&self, ClassId(id): ClassId) -> &str {
     &self.classes[id as usize].name
+  }
+
+  #[must_use]
+  pub fn superclass(&self, ClassId(id): ClassId) -> Option<ClassId> {
+    self.classes[id as usize].superclass
   }
 }

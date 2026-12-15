@@ -373,6 +373,10 @@ impl MethodCompiler<'_> {
   }
 
   fn emit_super_send(&mut self, name: &str, arg_count: u8) -> Result<(), CompileError> {
+    let from = self
+      .current_class
+      .ok_or_else(|| CompileError::Unsupported("super outside of a class".to_string()))?
+      .id;
     let method_name = self.selectors.intern(name, arg_count);
     let cache_slot = CacheSlotIdx(*self.cache_slots);
     *self.cache_slots += 1;
@@ -380,6 +384,7 @@ impl MethodCompiler<'_> {
       method_name,
       arg_count,
       cache_slot,
+      from,
     });
     Ok(())
   }

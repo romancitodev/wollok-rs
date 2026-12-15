@@ -74,6 +74,7 @@ pub enum Instr {
     method_name: MethodNameIdx,
     arg_count: u8,
     cache_slot: CacheSlotIdx,
+    from: ClassId,
   },
 
   Jump(InstrIdx),

@@ -22,7 +22,7 @@ fn build_class_table(class_count: usize, methods_per_class: usize) -> (ClassTabl
       );
     }
 
-    ids.push(classes.define(format!("Class{class_idx}"), 0, None, methods));
+    ids.push(classes.define(format!("Class{class_idx}"), 0, None, methods, None));
   }
 
   (classes, ids)

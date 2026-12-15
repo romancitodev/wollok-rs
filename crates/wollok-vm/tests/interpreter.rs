@@ -43,7 +43,7 @@ fn counter_class(
   let mut vtable = HashMap::new();
   vtable.insert(set_value, set_value_method);
   vtable.insert(value, value_method);
-  let class = program.classes.define("Counter", 1, None, vtable);
+  let class = program.classes.define("Counter", 1, None, vtable, None);
 
   (class, set_value, value)
 }
@@ -126,7 +126,7 @@ fn point_class(program: &mut Program) -> wollok_vm::heap::ClassId {
 
   program
     .classes
-    .define("Point", 2, Some(ctor), HashMap::new())
+    .define("Point", 2, Some(ctor), HashMap::new(), None)
 }
 
 // `new Point(...)` with the given mask and field values; returns the fields.
