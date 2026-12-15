@@ -2,8 +2,6 @@
 object pepita {
   property energia = 100
 
-  method energia() = energia
-
   method volar() {
     energia = energia - 15
   }

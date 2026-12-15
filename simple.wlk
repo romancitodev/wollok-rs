@@ -17,7 +17,7 @@ class Animal {
 }
 
 class Dog inherits Animal {
-  method speak() {
+  override method speak() {
     return "Woof!"
   }
 

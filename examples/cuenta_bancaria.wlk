@@ -3,8 +3,6 @@
 class CuentaBancaria {
   property saldo = 0
 
-  method saldo() = saldo
-
   method depositar(monto) {
     saldo = saldo + monto
   }

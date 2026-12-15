@@ -6,7 +6,7 @@ class Persona {
   const property dni = 0
   property edad = 0
 
-  method nombre() = "Sr./Sra. " + nombre
+  override method nombre() = "Sr./Sra. " + nombre
   method esMayorDeEdad() = edad >= 18
 }
 
