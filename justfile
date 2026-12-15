@@ -1,5 +1,7 @@
 set shell := ["nu", "-c"]
 
+llvm-cov := require("cargo-llvm-cov")
+
 [private]
 default:
   just -l
@@ -21,4 +23,5 @@ coverage:
   cargo llvm-cov --workspace --html --open
 
 coverage-summary:
+  echo using {{ llvm-cov }}
   cargo llvm-cov --workspace --summary-only

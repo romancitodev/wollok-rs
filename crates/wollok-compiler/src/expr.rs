@@ -444,11 +444,9 @@ impl MethodCompiler<'_> {
         self.emit_super_send(&method.signature.ident, arg_count)?;
         Ok(())
       }
-      _ => {
-        return Err(CompileError::Unsupported(format!(
-          "call target: {callee:?}"
-        )));
-      }
+      _ => Err(CompileError::Unsupported(format!(
+        "call target: {callee:?}"
+      ))),
     }
   }
 

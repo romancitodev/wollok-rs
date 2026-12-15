@@ -51,6 +51,10 @@ impl<'a> ClassLike<'a> {
     }
   }
 
+  pub(crate) fn is_abstract(&self) -> bool {
+    matches!(self, ClassLike::Class(c) if c.is_abstract)
+  }
+
   pub(crate) fn body(&self) -> &'a [Item] {
     match self {
       ClassLike::Class(c) => &c.body,
@@ -86,9 +90,9 @@ impl<'a> ClassLike<'a> {
     })
   }
 
-  pub(crate) fn methods(&self) -> impl Iterator<Item = (&'a ItemMethod, bool, bool)> {
+  pub(crate) fn methods(&self) -> impl Iterator<Item = (&'a ItemMethod, bool, bool, bool)> {
     self.body().iter().filter_map(|member| match member {
-      Item::Method(m) => Some((m, false, false)),
+      Item::Method(m) => Some((m, false, false, false)),
       Item::PrefixedMethod(m) => Some((
         &m.method,
         matches!(m.prefix, Prefix::Native | Prefix::OverrideNative),
@@ -96,6 +100,7 @@ impl<'a> ClassLike<'a> {
           m.prefix,
           Prefix::Override | Prefix::OverrideFallible | Prefix::OverrideNative
         ),
+        matches!(m.prefix, Prefix::Abstract),
       )),
       _ => None,
     })
@@ -164,9 +169,9 @@ pub(crate) fn collect_classes_into<'a>(
     let parent = item.parent()?;
     let init_arity = match item
       .methods()
-      .find(|(m, _, _)| m.signature.ident == "initialize")
+      .find(|(m, _, _, _)| m.signature.ident == "initialize")
     {
-      Some((m, _, _)) => Some(param_count(m)?),
+      Some((m, _, _, _)) => Some(param_count(m)?),
       None => parent.and_then(|p| classes[p].init_arity),
     };
 
@@ -222,8 +227,20 @@ impl ClassCompiler<'_> {
       compile_property(prop, info, self.program, &mut vtable);
     }
 
-    for (method, is_native, is_overriding) in item.methods() {
+    let class_abstract = item.is_abstract();
+
+    for (method, is_native, is_overriding, is_abstract) in item.methods() {
       info!("method: {}", method.signature.ident);
+      if is_abstract && !class_abstract {
+        return Err(CompileError::Unsupported(
+          "abstract method on non-abstract class".to_string(),
+        ));
+      }
+      if class_abstract && !is_abstract {
+        return Err(CompileError::Unsupported(
+          "non-abstract method on abstract class".to_string(),
+        ));
+      }
       let arity = param_count(method)?;
       let exists = self
         .program
