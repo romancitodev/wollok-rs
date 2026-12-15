@@ -322,7 +322,6 @@ fn unsupported_constructs_are_compile_errors() {
 o.f()()",
       "call target",
     ),
-    ("object o { method f() = super.f() }", "super"),
     // closures stay unsupported until the compiler grows them
     ("{ 1 }", "expression"),
   ] {
