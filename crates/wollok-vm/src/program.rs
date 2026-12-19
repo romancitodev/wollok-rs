@@ -1,14 +1,24 @@
+use crate::bytecode::Instr;
 pub use crate::class::ClassTable;
 use crate::method::MethodTable;
 use crate::selector::SelectorTable;
 use crate::strings::StringTable;
 use crate::value::Value;
 
+#[derive(Debug)]
+pub struct ClosureDef {
+  pub arity: u8,
+  pub extra_locals: u32,
+  pub externals: u32,
+  pub code: Vec<Instr>,
+}
+
 /// Fixed once compiled. `Vm` holds what changes at runtime (heap, caches,
 /// and — since native methods like `toString` can produce a brand new
 /// string — `strings` too; see `crate::strings::StringTable`).
 #[derive(Debug, Default)]
 pub struct Program {
+  pub closures: Vec<ClosureDef>,
   pub methods: MethodTable,
   pub classes: ClassTable,
   pub selectors: SelectorTable,

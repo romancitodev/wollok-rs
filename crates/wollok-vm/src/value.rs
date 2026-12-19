@@ -1,5 +1,5 @@
 use crate::bytecode::StrIdx;
-use crate::heap::ObjRef;
+use crate::heap::{ClosureRef, ObjRef};
 
 /// Only touch via the accessors below, not a direct match, outside this module.
 ///
@@ -15,6 +15,7 @@ pub enum Value {
   Float(f64),
   Object(ObjRef),
   Str(StrIdx),
+  Closure(ClosureRef),
 }
 
 impl core::fmt::Display for Value {
@@ -26,6 +27,7 @@ impl core::fmt::Display for Value {
       Value::Float(n) => write!(f, "{n}"),
       Value::Object(r) => write!(f, "<object {r}>"),
       Value::Str(idx) => write!(f, "<str {idx:?}>"),
+      Value::Closure(r) => write!(f, "<closure {r:?}>"),
     }
   }
 }

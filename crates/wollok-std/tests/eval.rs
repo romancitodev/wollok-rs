@@ -322,8 +322,6 @@ fn unsupported_constructs_are_compile_errors() {
 o.f()()",
       "call target",
     ),
-    // closures stay unsupported until the compiler grows them
-    ("{ 1 }", "expression"),
   ] {
     let err = compile(src).1.err();
     assert!(
@@ -331,6 +329,57 @@ o.f()()",
       "source: {src}, got {err:?}"
     );
   }
+}
+
+#[test]
+fn closure_apply_binds_parameters() {
+  check(&[
+    ("const f = x => { const y = x + 1\ny * 2 }\nf.apply(3)", "8"),
+    ("{ 42 }.apply()", "42"),
+    ("const doble = { x => x * 2 }\ndoble.apply(3)", "6"),
+    ("const resta = { a, b => a - b }\nresta.apply(9, 4)", "5"),
+  ]);
+}
+
+#[test]
+fn closure_inherits_object_methods() {
+  check(&[
+    ("const f = { 42 }\nf == f", "true"),
+    ("const f = { 42 }\nf != { 42 }", "true"),
+    ("{ 42 }.className()", "\"Closure\""),
+    ("{ 42 }.toString()", "\"a Closure\""),
+  ]);
+}
+
+#[test]
+fn closure_retains_each_calls_parameter() {
+  check(&[(
+    r"object fabrica { method sumador(n) = { x => n + x } }
+      const diez = fabrica.sumador(10)
+      const veinte = fabrica.sumador(20)
+      diez.apply(3) + veinte.apply(1)",
+    "34",
+  )]);
+}
+
+#[test]
+fn closure_siblings_share_an_escaped_local() {
+  check(&[(
+    r"object contador {
+        let incrementar = null
+        method crear() {
+          let n = 0
+          incrementar = { n = n + 1 }
+          return { n }
+        }
+        method avanzar() = incrementar.apply()
+      }
+      const leer = contador.crear()
+      contador.avanzar()
+      contador.avanzar()
+      leer.apply()",
+    "2",
+  )]);
 }
 
 #[test]

@@ -37,6 +37,8 @@ class Array inherits Object {
 }
 
 
+class Closure inherits Object {}
+
 class Float inherits Number {
 }
 

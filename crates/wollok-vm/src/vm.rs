@@ -1,7 +1,7 @@
 use crate::bytecode::Instr;
 use crate::dispatch::{InlineCacheTable, MethodRef};
 use crate::frame::Frame;
-use crate::heap::classes::{BOOLEAN, NUMBER, STRING};
+use crate::heap::classes::{BOOLEAN, CLOSURE, NUMBER, STRING};
 use crate::heap::{ClassId, Heap};
 use crate::native;
 use crate::program::Program;
@@ -45,6 +45,7 @@ impl Vm {
       Value::Object(obj) => Some(self.heap.class_of(obj)),
       Value::Int(_) | Value::Float(_) => Some(NUMBER),
       Value::Bool(_) => Some(BOOLEAN),
+      Value::Closure(_) => Some(CLOSURE),
       Value::Str(_) => Some(STRING),
       Value::Null => None,
     }
@@ -72,10 +73,13 @@ impl Vm {
 
     let mut locals = args;
     locals.resize(locals.len() + method.extra_locals as usize, Value::Null);
-    let mut frame = Frame::new(receiver, locals);
+    self.run_frame(program, &method.code, Frame::new(receiver, locals))
+  }
 
+  #[allow(clippy::too_many_lines)]
+  fn run_frame(&mut self, program: &Program, code: &[Instr], mut frame: Frame) -> Value {
     loop {
-      let instr = &method.code[frame.ip];
+      let instr = &code[frame.ip];
       frame.ip += 1;
 
       match instr {
@@ -133,6 +137,20 @@ impl Vm {
             *slot = frame.pop();
           }
           let receiver_v = frame.pop();
+
+          if let Value::Closure(reference) = receiver_v
+            && selector_name == "apply"
+          {
+            let instance = self.heap.closure(reference);
+            let def = &program.closures[instance.definition.0 as usize];
+            assert_eq!(def.arity as usize, call_args.len(), "wrong arity for apply");
+
+            call_args.resize(call_args.len() + def.extra_locals as usize, Value::Null);
+            let child = Frame::new(instance.receiver, call_args);
+            let result = self.run_frame(program, &def.code, child);
+            frame.push(result);
+            continue;
+          }
 
           let class = self
             .class_of(receiver_v)
@@ -239,7 +257,10 @@ impl Vm {
           let result = self.run_method(program, method, receiver_v, call_args);
           frame.push(result);
         }
-
+        Instr::NewClosure(id) => {
+          let closure = self.heap.alloc_closure(*id, frame.receiver);
+          frame.push(Value::Closure(closure));
+        }
         other => todo!("instruction not implemented yet: {other:?}"),
       }
     }

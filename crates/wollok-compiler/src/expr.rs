@@ -9,10 +9,14 @@ use wollok_ast::{
 use wollok_common::ast::{BinaryOp, UnaryOp};
 use wollok_lexer::token::{Literal, Spanned};
 use wollok_vm::{
-  bytecode::{ConstIdx, GlobalIdx, Instr, InstrIdx, SlotIdx, ToInstruction},
+  bytecode::{
+    ClosureIdx, ConstIdx, GlobalIdx,
+    Instr::{self, NewClosure},
+    InstrIdx, SlotIdx, ToInstruction,
+  },
   dispatch::CacheSlotIdx,
   heap::{ClassId, FieldIdx},
-  program::Program,
+  program::{ClosureDef, Program},
   strings::StringTable,
   value::Value,
 };
@@ -60,6 +64,7 @@ pub(crate) struct MethodCompiler<'a> {
   globals: &'a HashMap<String, GlobalIdx>,
   current_class: Option<&'a ClassInfo<'a>>,
   current_method: Option<&'a ItemMethod>,
+  closures: &'a mut Vec<ClosureDef>,
   pub(crate) locals: HashMap<String, SlotIdx>,
   pub(crate) consts_slots: HashSet<SlotIdx>,
   pub(crate) next_slot: u32,
@@ -84,6 +89,7 @@ impl<'n> MethodCompiler<'n> {
       globals,
       current_class,
       current_method,
+      closures: &mut program.closures,
       locals: HashMap::default(),
       consts_slots: HashSet::default(),
       next_slot,
@@ -239,8 +245,50 @@ impl MethodCompiler<'_> {
       Expr::Unary(un) => self.compile_unary(&un.op, &un.expr)?,
       Expr::Super_ => self.emit_super()?,
       Expr::Array(arr) => self.compile_array(&arr.elements)?,
+      Expr::Closure(c) => self.compile_closure(&c.params, &c.body)?,
       other => return Err(CompileError::Unsupported(format!("expression: {other:?}"))),
     }
+    Ok(())
+  }
+
+  fn child(&mut self) -> MethodCompiler<'_> {
+    MethodCompiler {
+      selectors: &mut *self.selectors,
+      consts: &mut *self.consts,
+      strings: &mut *self.strings,
+      cache_slots: &mut *self.cache_slots,
+      closures: self.closures,
+      classes: self.classes,
+      globals: self.globals,
+      current_class: self.current_class,
+      current_method: self.current_method,
+      locals: HashMap::default(),
+      consts_slots: HashSet::default(),
+      next_slot: 0,
+      code: Vec::new(),
+    }
+  }
+
+  fn compile_closure(&mut self, params: &[String], body: &Block) -> Result<(), CompileError> {
+    let mut mc = self.child();
+    let (code, slots) = {
+      for param in params {
+        mc.declare_local(param.clone());
+      }
+      mc.compile_block(&body.stmts)?;
+      mc.emit(Instr::Return);
+      (mc.code, mc.next_slot)
+    };
+    let arity = u8::try_from(params.len())
+      .map_err(|_| CompileError::Unsupported("more than 255 closure parameters".into()))?;
+    let id = ClosureIdx(u32::try_from(self.closures.len()).unwrap());
+    self.closures.push(ClosureDef {
+      arity,
+      extra_locals: slots - u32::from(arity),
+      externals: 0,
+      code,
+    });
+    self.emit(NewClosure(id));
     Ok(())
   }
 

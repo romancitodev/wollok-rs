@@ -1,8 +1,18 @@
+use crate::bytecode::ClosureIdx;
 use crate::value::Value;
 
 /// Index into the heap arena, not a pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ObjRef(u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ClosureRef(u32);
+
+#[derive(Debug, Clone, Copy)]
+pub struct ClosureInstance {
+  pub definition: ClosureIdx,
+  pub receiver: Value,
+}
 
 impl core::fmt::Display for ObjRef {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -18,13 +28,15 @@ pub mod classes {
   pub const BOOLEAN: ClassId = ClassId(2);
   pub const STRING: ClassId = ClassId(3);
   pub const ARRAY: ClassId = ClassId(4);
+  pub const CLOSURE: ClassId = ClassId(5);
 
-  pub const ALL: [(ClassId, &str); 5] = [
+  pub const ALL: [(ClassId, &str); 6] = [
     (OBJECT, "Object"),
     (NUMBER, "Number"),
     (BOOLEAN, "Boolean"),
     (STRING, "String"),
     (ARRAY, "Array"),
+    (CLOSURE, "Closure"),
   ];
 }
 
@@ -43,12 +55,29 @@ pub struct HeapObject {
 #[derive(Debug, Default)]
 pub struct Heap {
   objects: Vec<HeapObject>,
+  closures: Vec<ClosureInstance>,
 }
 
 impl Heap {
   #[must_use]
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// # Panics
+  /// Panics if the next closure index exceeds `u32::MAX`.
+  pub fn alloc_closure(&mut self, definition: ClosureIdx, receiver: Value) -> ClosureRef {
+    let idx = u32::try_from(self.closures.len()).expect("heap grew past u32::MAX closures");
+    self.closures.push(ClosureInstance {
+      definition,
+      receiver,
+    });
+    ClosureRef(idx)
+  }
+
+  #[must_use]
+  pub fn closure(&self, reference: ClosureRef) -> ClosureInstance {
+    self.closures[reference.0 as usize]
   }
 
   pub fn push_field(&mut self, obj: ObjRef, value: Value) {
@@ -94,6 +123,20 @@ impl Heap {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn closures_with_the_same_definition_keep_their_own_receivers() {
+    let mut heap = Heap::new();
+    let definition = ClosureIdx(7);
+    let first = heap.alloc_closure(definition, Value::Int(1));
+    let second = heap.alloc_closure(definition, Value::Int(2));
+
+    assert_ne!(first, second);
+    assert_eq!(heap.closure(first).definition, definition);
+    assert_eq!(heap.closure(second).definition, definition);
+    assert_eq!(heap.closure(first).receiver, Value::Int(1));
+    assert_eq!(heap.closure(second).receiver, Value::Int(2));
+  }
 
   #[test]
   fn alloc_read_write_roundtrip() {
