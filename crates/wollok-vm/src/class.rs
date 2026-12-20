@@ -104,6 +104,25 @@ impl ClassTable {
     &self.classes[id as usize].name
   }
 
+  pub(crate) fn method_owner(
+    &self,
+    mut class: ClassId,
+    selector: MethodNameIdx,
+    method: MethodRef,
+  ) -> &str {
+    let mut owner = class;
+    loop {
+      if self.lookup(class, selector) == Some(method) || self.ctor(class) == Some(method) {
+        owner = class;
+      }
+      let Some(parent) = self.superclass(class) else {
+        break;
+      };
+      class = parent;
+    }
+    self.name_of(owner)
+  }
+
   #[must_use]
   pub fn superclass(&self, ClassId(id): ClassId) -> Option<ClassId> {
     self.classes[id as usize].superclass

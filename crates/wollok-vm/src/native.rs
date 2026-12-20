@@ -152,6 +152,11 @@ impl NativeTable {
     self.entries[idx as usize].method
   }
 
+  pub(crate) fn name(&self, idx: u32) -> (&'static str, &'static str) {
+    let entry = &self.entries[idx as usize];
+    (entry.class, entry.name)
+  }
+
   #[must_use]
   pub fn is_variadic(&self, idx: u32) -> bool {
     self.entries[idx as usize].arity == Arity::Any

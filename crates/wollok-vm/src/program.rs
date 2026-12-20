@@ -1,4 +1,4 @@
-use crate::bytecode::Instr;
+use crate::bytecode::{CaptureSource, Instr};
 pub use crate::class::ClassTable;
 use crate::method::MethodTable;
 use crate::selector::SelectorTable;
@@ -9,7 +9,7 @@ use crate::value::Value;
 pub struct ClosureDef {
   pub arity: u8,
   pub extra_locals: u32,
-  pub externals: u32,
+  pub externals: Vec<CaptureSource>,
   pub code: Vec<Instr>,
 }
 

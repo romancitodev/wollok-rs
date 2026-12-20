@@ -42,6 +42,9 @@ class Closure inherits Object {}
 class Float inherits Number {
 }
 
+class Null inherits Object {
+  override method toString() = "null"
+}
 
 object console {
   native method println(obj)

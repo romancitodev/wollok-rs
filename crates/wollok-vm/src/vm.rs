@@ -1,4 +1,4 @@
-use crate::bytecode::Instr;
+use crate::bytecode::{CaptureSource, Instr};
 use crate::dispatch::{InlineCacheTable, MethodRef};
 use crate::frame::Frame;
 use crate::heap::classes::{BOOLEAN, CLOSURE, NUMBER, STRING};
@@ -66,10 +66,26 @@ impl Vm {
     args: Vec<Value>,
   ) -> Value {
     if let MethodRef::Native(idx) = method_ref {
+      let _span = tracing::trace_span!(target: "wollok_vm::bytecode", "native",
+        name = %{
+          let (class, name) = self.natives.name(idx);
+          format!("{class}.{name}/{}", args.len())
+        }
+      )
+      .entered();
       let function = self.natives.get(idx);
       return function(self, program, receiver, &args);
     }
     let method = program.methods.get(method_ref);
+    let _span = tracing::trace_span!(target: "wollok_vm::bytecode", "method",
+      name = %{
+        let name = program.selectors.name_of(method.selector);
+        match self.class_of(receiver) {
+          Some(class) => format!("{}.{name}/{}", program.classes.method_owner(class, method.selector, method_ref), method.arity),
+          None => format!("{name}/{}", method.arity),
+        }
+      }
+    ).entered();
 
     let mut locals = args;
     locals.resize(locals.len() + method.extra_locals as usize, Value::Null);
@@ -80,6 +96,7 @@ impl Vm {
   fn run_frame(&mut self, program: &Program, code: &[Instr], mut frame: Frame) -> Value {
     loop {
       let instr = &code[frame.ip];
+      tracing::trace!(target: "wollok_vm::bytecode", "{:04}  {:?}", frame.ip, instr);
       frame.ip += 1;
 
       match instr {
@@ -94,10 +111,30 @@ impl Vm {
         Instr::PushFalse => frame.push(Value::from(false)),
         Instr::PushSelf => frame.push(frame.receiver),
 
-        Instr::LoadLocal(slot) => frame.push(frame.locals[slot.0 as usize]),
+        Instr::LoadLocal(slot) => {
+          let value = match frame.captured_locals.get(slot) {
+            Some(&cell) => self.heap.cell(cell),
+            None => frame.locals[slot.0 as usize],
+          };
+          frame.push(value);
+        }
         Instr::StoreLocal(slot) => {
           let value = frame.pop();
-          frame.locals[slot.0 as usize] = value;
+          if let Some(&cell) = frame.captured_locals.get(slot) {
+            self.heap.set_cell(cell, value);
+          } else {
+            frame.locals[slot.0 as usize] = value;
+          }
+        }
+        Instr::LoadCapture(idx) => {
+          let closure = self.heap.closure(frame.closure.expect("closure frame"));
+          frame.push(self.heap.cell(closure.captures[idx.0 as usize]));
+        }
+        Instr::StoreCapture(idx) => {
+          let closure = self.heap.closure(frame.closure.expect("closure frame"));
+          self
+            .heap
+            .set_cell(closure.captures[idx.0 as usize], frame.pop());
         }
 
         Instr::LoadField(field) => {
@@ -146,7 +183,12 @@ impl Vm {
             assert_eq!(def.arity as usize, call_args.len(), "wrong arity for apply");
 
             call_args.resize(call_args.len() + def.extra_locals as usize, Value::Null);
-            let child = Frame::new(instance.receiver, call_args);
+            let mut child = Frame::new(instance.receiver, call_args);
+            child.closure = Some(reference);
+            let _span = tracing::trace_span!(target: "wollok_vm::bytecode", "closure",
+              name = %format_args!("#{}.apply/{}", instance.definition.0, def.arity)
+            )
+            .entered();
             let result = self.run_frame(program, &def.code, child);
             frame.push(result);
             continue;
@@ -258,7 +300,25 @@ impl Vm {
           frame.push(result);
         }
         Instr::NewClosure(id) => {
-          let closure = self.heap.alloc_closure(*id, frame.receiver);
+          let sources = &program.closures[id.0 as usize].externals;
+          let captures = sources
+            .iter()
+            .map(|source| match source {
+              CaptureSource::ParentLocal(slot) => *frame
+                .captured_locals
+                .entry(*slot)
+                .or_insert_with(|| self.heap.alloc_cell(frame.locals[slot.0 as usize])),
+              CaptureSource::ParentCapture(idx) => {
+                self
+                  .heap
+                  .closure(frame.closure.expect("closure frame"))
+                  .captures[idx.0 as usize]
+              }
+            })
+            .collect();
+          let closure = self
+            .heap
+            .alloc_capturing_closure(*id, frame.receiver, captures);
           frame.push(Value::Closure(closure));
         }
         other => todo!("instruction not implemented yet: {other:?}"),

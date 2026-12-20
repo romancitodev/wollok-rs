@@ -363,6 +363,20 @@ fn closure_retains_each_calls_parameter() {
 }
 
 #[test]
+fn nested_closure_forwards_a_capture_and_shares_parent_writes() {
+  check(&[(
+    "let n = 1\nconst make = { { n = n + 1 } }\nconst bump = make.apply()\nn = 10\nbump.apply()\nn",
+    "11",
+  )]);
+}
+
+#[test]
+fn nested_closure_cannot_assign_to_an_outer_const() {
+  let (_, result) = compile("const n = 1\nconst make = { { n = 2 } }");
+  assert!(matches!(result, Err(CompileError::AssignToConst(name)) if name == "n"));
+}
+
+#[test]
 fn closure_siblings_share_an_escaped_local() {
   check(&[(
     r"object contador {

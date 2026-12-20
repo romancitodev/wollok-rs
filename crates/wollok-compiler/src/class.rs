@@ -330,7 +330,7 @@ impl ClassCompiler<'_> {
     }
     mc.emit(Instr::PushNull);
     mc.emit(Instr::Return);
-    let extra_locals = mc.next_slot - u32::from(arity);
+    let extra_locals = mc.next_slot() - u32::from(arity);
     let code = mc.code;
 
     // Bracketed, arity-0 synthetic name: no user selector can ever collide
@@ -427,21 +427,13 @@ pub(crate) fn compile_method(
   };
   let arity = param_count(method)?;
 
-  let mut mc = MethodCompiler::new(
-    program,
-    classes,
-    globals,
-    Some(info),
-    Some(method),
-    u32::from(arity),
-  );
-  for (i, param) in method.signature.params.iter().enumerate() {
-    mc.locals
-      .insert(param.name.clone(), SlotIdx(u32::try_from(i).unwrap()));
+  let mut mc = MethodCompiler::new(program, classes, globals, Some(info), Some(method), 0);
+  for param in &method.signature.params {
+    mc.declare_local(param.name.clone());
   }
   mc.compile_block(&body.stmts)?;
   mc.emit(Instr::Return);
-  let extra_locals = mc.next_slot - u32::from(arity);
+  let extra_locals = mc.next_slot() - u32::from(arity);
   let code = mc.code;
 
   let selector = program.selectors.intern(&method.signature.ident, arity);

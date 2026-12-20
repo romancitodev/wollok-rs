@@ -222,7 +222,7 @@ fn compile_main(
 
   mc.compile_block(&top_level)?;
   mc.emit(Instr::Return);
-  let extra_locals = mc.next_slot;
+  let extra_locals = mc.next_slot();
   let code = mc.code;
 
   let main_selector = program.selectors.intern("main", 0);

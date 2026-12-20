@@ -1,6 +1,15 @@
 use crate::dispatch::CacheSlotIdx;
 use crate::heap::{ClassId, FieldIdx};
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum CaptureSource {
+  ParentLocal(SlotIdx), // the capture is from a local variable in the parent closure
+  ParentCapture(CaptureIdx), // in case the capture is from a parent closure
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CaptureIdx(pub u32);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ConstIdx(pub u32);
 
@@ -53,6 +62,8 @@ pub enum Instr {
 
   LoadLocal(SlotIdx),
   StoreLocal(SlotIdx),
+  LoadCapture(CaptureIdx),
+  StoreCapture(CaptureIdx),
 
   LoadField(FieldIdx),
   StoreField(FieldIdx),

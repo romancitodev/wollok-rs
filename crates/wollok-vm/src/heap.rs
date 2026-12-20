@@ -9,7 +9,11 @@ pub struct ObjRef(u32);
 pub struct ClosureRef(u32);
 
 #[derive(Debug, Clone, Copy)]
+pub(crate) struct CellRef(usize);
+
+#[derive(Debug, Clone)]
 pub struct ClosureInstance {
+  pub(crate) captures: Vec<CellRef>,
   pub definition: ClosureIdx,
   pub receiver: Value,
 }
@@ -56,6 +60,7 @@ pub struct HeapObject {
 pub struct Heap {
   objects: Vec<HeapObject>,
   closures: Vec<ClosureInstance>,
+  cells: Vec<Value>,
 }
 
 impl Heap {
@@ -67,8 +72,32 @@ impl Heap {
   /// # Panics
   /// Panics if the next closure index exceeds `u32::MAX`.
   pub fn alloc_closure(&mut self, definition: ClosureIdx, receiver: Value) -> ClosureRef {
+    self.alloc_capturing_closure(definition, receiver, Vec::new())
+  }
+
+  pub(crate) fn alloc_cell(&mut self, value: Value) -> CellRef {
+    let cell = CellRef(self.cells.len());
+    self.cells.push(value);
+    cell
+  }
+
+  pub(crate) fn cell(&self, cell: CellRef) -> Value {
+    self.cells[cell.0]
+  }
+
+  pub(crate) fn set_cell(&mut self, cell: CellRef, value: Value) {
+    self.cells[cell.0] = value;
+  }
+
+  pub(crate) fn alloc_capturing_closure(
+    &mut self,
+    definition: ClosureIdx,
+    receiver: Value,
+    captures: Vec<CellRef>,
+  ) -> ClosureRef {
     let idx = u32::try_from(self.closures.len()).expect("heap grew past u32::MAX closures");
     self.closures.push(ClosureInstance {
+      captures,
       definition,
       receiver,
     });
@@ -76,8 +105,8 @@ impl Heap {
   }
 
   #[must_use]
-  pub fn closure(&self, reference: ClosureRef) -> ClosureInstance {
-    self.closures[reference.0 as usize]
+  pub fn closure(&self, reference: ClosureRef) -> &ClosureInstance {
+    &self.closures[reference.0 as usize]
   }
 
   pub fn push_field(&mut self, obj: ObjRef, value: Value) {

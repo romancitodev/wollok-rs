@@ -1,5 +1,7 @@
 //! Method bodies and expressions to bytecode.
 
+use std::mem;
+
 use hashbrown::{HashMap, HashSet};
 use wollok_ast::{
   ast::Stmt,
@@ -10,7 +12,7 @@ use wollok_common::ast::{BinaryOp, UnaryOp};
 use wollok_lexer::token::{Literal, Spanned};
 use wollok_vm::{
   bytecode::{
-    ClosureIdx, ConstIdx, GlobalIdx,
+    CaptureIdx, CaptureSource, ClosureIdx, ConstIdx, GlobalIdx,
     Instr::{self, NewClosure},
     InstrIdx, SlotIdx, ToInstruction,
   },
@@ -65,13 +67,69 @@ pub(crate) struct MethodCompiler<'a> {
   current_class: Option<&'a ClassInfo<'a>>,
   current_method: Option<&'a ItemMethod>,
   closures: &'a mut Vec<ClosureDef>,
-  pub(crate) locals: HashMap<String, SlotIdx>,
-  pub(crate) consts_slots: HashSet<SlotIdx>,
-  pub(crate) next_slot: u32,
+  scopes: Vec<LexicalScope>,
   pub(crate) code: Vec<Instr>,
 }
 
+#[derive(Clone, Copy)]
+enum Binding {
+  Local { slot: SlotIdx, is_const: bool },
+  Capture { index: CaptureIdx, is_const: bool },
+}
+
+#[derive(Default)]
+struct LexicalScope {
+  locals: HashMap<String, SlotIdx>,
+  const_slots: HashSet<SlotIdx>,
+  next: u32,
+  captures: Vec<CaptureSource>,
+}
+
+impl LexicalScope {
+  fn local_binding(&self, name: &str) -> Option<Binding> {
+    let slot = *self.locals.get(name)?;
+    Some(Binding::Local {
+      slot,
+      is_const: self.const_slots.contains(&slot),
+    })
+  }
+
+  fn capture(&mut self, parent: Binding) -> Binding {
+    let (source, is_const) = match parent {
+      Binding::Local { slot, is_const } => (CaptureSource::ParentLocal(slot), is_const),
+      Binding::Capture { index, is_const } => (CaptureSource::ParentCapture(index), is_const),
+    };
+
+    let idx = if let Some(idx) = self.captures.iter().position(|e| *e == source) {
+      idx
+    } else {
+      let idx = self.captures.len();
+      self.captures.push(source);
+      idx
+    };
+
+    Binding::Capture {
+      index: CaptureIdx(u32::try_from(idx).expect("too many captures")),
+      is_const,
+    }
+  }
+}
+
+fn resolve_in(scopes: &mut [LexicalScope], name: &str) -> Option<Binding> {
+  let (current, outer) = scopes.split_last_mut()?;
+  if let Some(binding) = current.local_binding(name) {
+    return Some(binding);
+  }
+
+  let parent = resolve_in(outer, name)?;
+  Some(current.capture(parent))
+}
+
 impl<'n> MethodCompiler<'n> {
+  fn resolve_lexical(&mut self, name: &str) -> Option<Binding> {
+    resolve_in(&mut self.scopes, name)
+  }
+
   pub(crate) fn new(
     program: &'n mut Program,
     classes: &'n HashMap<String, ClassInfo>,
@@ -90,9 +148,10 @@ impl<'n> MethodCompiler<'n> {
       current_class,
       current_method,
       closures: &mut program.closures,
-      locals: HashMap::default(),
-      consts_slots: HashSet::default(),
-      next_slot,
+      scopes: vec![LexicalScope {
+        next: next_slot,
+        ..LexicalScope::default()
+      }],
       code: Vec::default(),
     }
   }
@@ -144,10 +203,19 @@ impl MethodCompiler<'_> {
     }
   }
 
-  fn declare_local(&mut self, name: String) -> SlotIdx {
-    let slot = SlotIdx(self.next_slot);
-    self.next_slot += 1;
-    self.locals.insert(name, slot);
+  pub(crate) fn next_slot(&self) -> u32 {
+    self.scopes.last().expect("active lexical scope").next
+  }
+
+  fn scope_mut(&mut self) -> &mut LexicalScope {
+    self.scopes.last_mut().expect("active lexical scope")
+  }
+
+  pub(crate) fn declare_local(&mut self, name: String) -> SlotIdx {
+    let scope = self.scope_mut();
+    let slot = SlotIdx(scope.next);
+    scope.next += 1;
+    scope.locals.insert(name, slot);
     slot
   }
 
@@ -204,7 +272,7 @@ impl MethodCompiler<'_> {
         }) => {
           self.compile_expr(&c.expr)?;
           let slot = self.declare_local(c.name.clone());
-          self.consts_slots.insert(slot);
+          self.scope_mut().const_slots.insert(slot);
           self.emit(Instr::StoreLocal(slot));
           if i == last {
             self.emit(Instr::PushNull);
@@ -251,41 +319,24 @@ impl MethodCompiler<'_> {
     Ok(())
   }
 
-  fn child(&mut self) -> MethodCompiler<'_> {
-    MethodCompiler {
-      selectors: &mut *self.selectors,
-      consts: &mut *self.consts,
-      strings: &mut *self.strings,
-      cache_slots: &mut *self.cache_slots,
-      closures: self.closures,
-      classes: self.classes,
-      globals: self.globals,
-      current_class: self.current_class,
-      current_method: self.current_method,
-      locals: HashMap::default(),
-      consts_slots: HashSet::default(),
-      next_slot: 0,
-      code: Vec::new(),
-    }
-  }
-
   fn compile_closure(&mut self, params: &[String], body: &Block) -> Result<(), CompileError> {
-    let mut mc = self.child();
-    let (code, slots) = {
-      for param in params {
-        mc.declare_local(param.clone());
-      }
-      mc.compile_block(&body.stmts)?;
-      mc.emit(Instr::Return);
-      (mc.code, mc.next_slot)
-    };
     let arity = u8::try_from(params.len())
       .map_err(|_| CompileError::Unsupported("more than 255 closure parameters".into()))?;
+    self.scopes.push(LexicalScope::default());
+    let parent_code = mem::take(&mut self.code);
+    for param in params {
+      self.declare_local(param.clone());
+    }
+    let result = self.compile_block(&body.stmts);
+    let mut code = mem::replace(&mut self.code, parent_code);
+    let scope = self.scopes.pop().expect("closure scope");
+    result?;
+    code.push(Instr::Return);
     let id = ClosureIdx(u32::try_from(self.closures.len()).unwrap());
     self.closures.push(ClosureDef {
       arity,
-      extra_locals: slots - u32::from(arity),
-      externals: 0,
+      extra_locals: scope.next - u32::from(arity),
+      externals: scope.captures,
       code,
     });
     self.emit(NewClosure(id));
@@ -377,8 +428,11 @@ impl MethodCompiler<'_> {
   /// "call this getter method", but this compiler can't tell that apart
   /// from a typo, so it errors instead of guessing.
   fn compile_name_ref(&mut self, name: &str) -> Result<(), CompileError> {
-    if let Some(&slot) = self.locals.get(name) {
-      self.emit(Instr::LoadLocal(slot));
+    if let Some(binding) = self.resolve_lexical(name) {
+      self.emit(match binding {
+        Binding::Local { slot, .. } => Instr::LoadLocal(slot),
+        Binding::Capture { index, .. } => Instr::LoadCapture(index),
+      });
     } else if let Some(idx) = self.field_index(name) {
       self.emit(Instr::LoadField(FieldIdx(idx)));
     } else if let Some(&slot) = self.globals.get(name) {
@@ -402,12 +456,20 @@ impl MethodCompiler<'_> {
 
     if matches!(field.base.node, Expr::Self_) {
       self.compile_expr(right)?;
-      if let Some(&slot) = self.locals.get(&field.name) {
-        if self.consts_slots.contains(&slot) {
-          return Err(CompileError::AssignToConst(field.name.clone()));
-        }
-        self.emit(Instr::StoreLocal(slot));
-        self.emit(Instr::LoadLocal(slot));
+      if let Some(binding) = self.resolve_lexical(&field.name) {
+        let store = match binding {
+          Binding::Local {
+            slot,
+            is_const: false,
+          } => Instr::StoreLocal(slot),
+          Binding::Capture {
+            index,
+            is_const: false,
+          } => Instr::StoreCapture(index),
+          _ => return Err(CompileError::AssignToConst(field.name.clone())),
+        };
+        self.emit(Instr::Dup);
+        self.emit(store);
       } else if let Some(idx) = self.field_index(&field.name) {
         if self
           .current_class
