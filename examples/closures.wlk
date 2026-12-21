@@ -4,6 +4,9 @@ class Contador {
 }
 
 object contadores {
+
+  method pepe() = x => x + 1
+
   method desde(inicial) {
     let total = inicial
     const leer = { total }
@@ -16,6 +19,8 @@ object contadores {
 const goles = contadores.desde(0)
 const sumarUno = goles.crearAvance().apply(1)
 const sumarTres = goles.crearAvance().apply(3)
+
+contadores.pepe().apply(1)
 
 const puntos = contadores.desde(10)
 const sumarDos = puntos.crearAvance().apply(2)

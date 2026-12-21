@@ -669,6 +669,24 @@ fn new_checks_the_arguments_against_initialize() {
 }
 
 #[test]
+fn class_can_call_a_mixin_method() {
+  check(&[(
+    "mixin Volador { method volar() = 42 }
+     class Ave with Volador {}
+     new Ave().volar()",
+    "42",
+  )]);
+}
+
+#[test]
+fn unknown_mixin_is_a_compile_error() {
+  assert_eq!(
+    compile("class Ave with Inexistente {}").1.err(),
+    Some(CompileError::UndefinedName("Inexistente".to_string())),
+  );
+}
+
+#[test]
 fn subclasses_inherit_and_override_methods() {
   check(&[(
     "class A { method f() = 1\nmethod g() = 2 }
