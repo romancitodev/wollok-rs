@@ -1,7 +1,7 @@
 # Wollok-rs 🦀
 
 [![License](https://img.shields.io/github/license/romancitodev/wollok-rs)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-1.85+-blue.svg)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.100.1+-blue.svg)](https://www.rust-lang.org)
 
 Una implementación de [Wollok](https://www.wollok.org/) en Rust, enfocada en la enseñanza de programación orientada a objetos.
 
@@ -29,7 +29,7 @@ La estoy haciendo para aprender cómo se construye un lenguaje por dentro. Todav
 
 ## 🚀 Instalación y uso
 
-Necesitás Rust 1.85 o más nuevo ([rustup](https://rustup.rs/)).
+Necesitás Rust 1.100.1 o más nuevo ([rustup](https://rustup.rs/)).
 
 ```bash
 git clone https://github.com/romancitodev/wollok-rs.git
